@@ -15,7 +15,7 @@ floor plan → edit it in 2D/3D → save versions. Architecture and data flow:
 |---|---|
 | Frontend | React 18, TypeScript, Vite, Tailwind, Zustand, React Three Fiber, Vitest |
 | Backend | Python 3.11+, FastAPI, SQLAlchemy async, Alembic, Pydantic v2, shapely, pytest |
-| DB | PostgreSQL 16 (tests use in-memory SQLite) |
+| DB | PostgreSQL 16 (tests use in-memory SQLite) 
 
 ## One pipeline
 
