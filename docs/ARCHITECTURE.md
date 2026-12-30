@@ -38,6 +38,9 @@ and `quality` are pure (no DB, no HTTP).
 - `Connection` — the user's choice for a room pair: `wall`, `door` (with `at`,
   0..1 along the edge) or `open`. Stored in `LayoutPlan.connections`.
 
+- `LayoutPlan.floor_height_m` — floor to floor, one value for the whole
+  building (2.4–6 m; left out when it is the default 3). The editor and every
+  export read it.
 - `LayoutPlan.footprint` — where the building sits on the plot (the rest is
   yard). The engine sizes the house to its rooms ×1.3 and grows it toward the
   full plot only if the program doesn't fit (`plan_on_plot`).

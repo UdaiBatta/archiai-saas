@@ -3,9 +3,10 @@ import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { Edges, Html, Line } from '@react-three/drei'
 import * as THREE from 'three'
 import { useCanvasStore } from '../store/canvasStore'
+import { isClick } from '../store/interactionModel'
 import { MODEL_COLORS, mixHex } from '../components/canvas/modelView'
 import { EDITOR_PALETTE } from '../components/canvas/editorPalette'
-import { HANDLE_PX, HandleMark, usePixelsPerMetre } from '../components/canvas/HandleMark'
+import { HANDLE_PX, HandleMark, keepClick, usePixelsPerMetre } from '../components/canvas/HandleMark'
 import { buildableEnvelope, polygonArea, type Region } from './siteGeometry'
 import { FLOOR_USE_LABEL, floorUse, useBands, type FloorUse, type Mass, type SitePoint } from './siteTypes'
 import {
@@ -183,18 +184,19 @@ export function MassLayer({ orbitRef, readOnly, topView, focusedMassId = null }:
           selectedFloor={m.id === selectedMassId && !topView ? selectedFloor : null}
           focused={topView && focusedMassId === m.id}
           invalid={offending.has(m.id)}
-          onPointerDown={
+          onClick={
             topView
-              ? beginDrag(m, { type: 'move' })
+              ? keepClick
               : (event) => {
-                  if (event.button !== 0) return
+                  // While measuring, the ground under it takes the point.
+                  if (!isClick(event) || useCanvasStore.getState().measureMode) return
                   event.stopPropagation()
                   // A click picks the floor under the pointer (Arcol-style floor editing).
                   select(m.id, floorAt(m, event.point.y))
                   useCanvasStore.getState().deselectAll()
                 }
           }
-          {...(topView ? dragHandlers : {})}
+          {...(topView ? { onPointerDown: beginDrag(m, { type: 'move' }), ...dragHandlers } : {})}
           onPointerOver={setCursor(topView && !readOnly ? 'move' : 'pointer')}
           onPointerOut={setCursor('')}
         />
@@ -241,6 +243,7 @@ export function MassLayer({ orbitRef, readOnly, topView, focusedMassId = null }:
         <group position={[centroid(selected.footprint).x, massTop(selected) + 0.5, centroid(selected.footprint).z]}>
           <mesh
             name={`mass-pushpull-${selected.id}`}
+            onClick={keepClick}
             onPointerDown={beginDrag(selected, { type: 'height' })}
             {...dragHandlers}
             onPointerOver={setCursor('ns-resize')}
@@ -278,7 +281,8 @@ interface MassBodyProps {
   selectedFloor?: number | null
   focused: boolean
   invalid: boolean
-  onPointerDown: (event: ThreeEvent<PointerEvent>) => void
+  onClick: (event: ThreeEvent<MouseEvent>) => void
+  onPointerDown?: (event: ThreeEvent<PointerEvent>) => void
   onPointerMove?: (event: ThreeEvent<PointerEvent>) => void
   onPointerUp?: (event: ThreeEvent<PointerEvent>) => void
   onPointerCancel?: (event: ThreeEvent<PointerEvent>) => void

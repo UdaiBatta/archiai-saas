@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { useCanvasStore } from '../../store/canvasStore'
+import { MAX_FLOOR_HEIGHT, MIN_FLOOR_HEIGHT } from '../../store/floorHeight'
 import { useEscapeToClose } from '../../hooks/useEscapeToClose'
+import { PlotSizeInput } from './PlotSizeInput'
 
 export function LevelMenu() {
   const [open, setOpen] = useState(false)
@@ -11,6 +13,8 @@ export function LevelMenu() {
   const addFloorAbove = useCanvasStore((s) => s.addFloorAbove)
   const addFloorBelow = useCanvasStore((s) => s.addFloorBelow)
   const removeFloor = useCanvasStore((s) => s.removeFloor)
+  const floorHeight = useCanvasStore((s) => s.floorHeight)
+  const setFloorHeight = useCanvasStore((s) => s.setFloorHeight)
 
   const activeFloor = floors.find((f) => f.level === selectedFloor)
   const activeName = selectedFloor === 'all' ? 'All Floors' : activeFloor?.name ?? 'Level'
@@ -116,6 +120,11 @@ export function LevelMenu() {
           </button>
 
           <div className="my-1 h-px bg-ink/10" />
+
+          <div className="flex items-center justify-between gap-2 py-1 pl-2.5 pr-1 text-sm font-medium">
+            Floor height
+            <PlotSizeInput label="H" name="Floor height in metres" value={floorHeight} min={MIN_FLOOR_HEIGHT} max={MAX_FLOOR_HEIGHT} readOnly={false} onCommit={setFloorHeight} />
+          </div>
 
           <button
             type="button"

@@ -3,7 +3,7 @@ import { useThree, type ThreeEvent } from '@react-three/fiber'
 import * as THREE from 'three'
 import { type Room, useCanvasStore } from '../../store/canvasStore'
 import { COMPONENT_REGISTRY } from '../../store/componentRegistry'
-import { isPrimaryPointerButton, objectPointerIntent } from '../../store/interactionModel'
+import { isClick, objectPointerIntent } from '../../store/interactionModel'
 import { formatArea, formatDims } from '../../utils/format'
 import { buildBlockModel } from './blockGeometry'
 import { buildMergedModel } from './mergedGeometry'
@@ -49,19 +49,20 @@ export function MergedModel({ objects, openings, invalidRoomIds, readOnly, plan,
   const camera = useThree((s) => s.camera)
   const canvasElement = useThree((s) => s.gl.domElement)
 
-  const ownerOf = (owners: string[]) => (event: ThreeEvent<PointerEvent>) =>
+  const ownerOf = (owners: string[]) => (event: ThreeEvent<MouseEvent>) =>
     event.faceIndex != null ? byId.get(owners[event.faceIndex]) : undefined
 
   // Same behaviour as clicking an unselected RoomMesh: place an armed object,
   // otherwise select (the selection then renders on its own and can be dragged).
-  const onPointerDown = (owners: string[]) => (event: ThreeEvent<PointerEvent>) => {
-    if (readOnly || !isPrimaryPointerButton(event.button)) return
+  const onClick = (owners: string[]) => (event: ThreeEvent<MouseEvent>) => {
+    if (readOnly || !isClick(event)) return
     const room = ownerOf(owners)(event)
     if (!room) return
     // Blocks: a click through a see-through room volume falls to what is
     // inside it (furniture, or the room's own floor), not the glass.
     if (blocks && owners === model.glassOwners && COMPONENT_REGISTRY[room.objectType]?.category === 'space') return
     const state = useCanvasStore.getState()
+    if (state.measureMode) return // the ground under it takes the point
     if (state.placementMode) {
       event.stopPropagation()
       state.addObjectAt(state.placementMode, event.point.x, event.point.z)
@@ -93,7 +94,7 @@ export function MergedModel({ objects, openings, invalidRoomIds, readOnly, plan,
           geometry={model.solid}
           castShadow
           receiveShadow
-          onPointerDown={onPointerDown(model.solidOwners)}
+          onClick={onClick(model.solidOwners)}
           onPointerMove={onPointerMove(model.solidOwners)}
           onPointerOut={onPointerOut}
         >
@@ -104,7 +105,7 @@ export function MergedModel({ objects, openings, invalidRoomIds, readOnly, plan,
         <mesh
           geometry={model.glass}
           receiveShadow
-          onPointerDown={onPointerDown(model.glassOwners)}
+          onClick={onClick(model.glassOwners)}
           onPointerMove={onPointerMove(model.glassOwners)}
           onPointerOut={onPointerOut}
         >

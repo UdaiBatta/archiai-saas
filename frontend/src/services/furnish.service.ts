@@ -25,12 +25,12 @@ export interface FurnishResult {
 
 /** The plan the editor sends to the server (validation, exports, furnishing). */
 export function currentLayoutPlan(): LayoutPlan | null {
-  const { rooms, floors, layoutMetadata } = useCanvasStore.getState()
+  const { rooms, floors, floorHeight, layoutMetadata } = useCanvasStore.getState()
   const footprint = floors[0]?.footprint // every storey shares the footprint; objects carry their floor
   if (!footprint) return null
   const facing = (layoutMetadata.mvpRequirements as { facing?: Facing } | undefined)?.facing
   const connections = Array.isArray(layoutMetadata.mvpConnections) ? (layoutMetadata.mvpConnections as Connection[]) : []
-  return canvasObjectsToLayoutPlan(rooms, footprint, facing ?? 'east', connections, layoutMetadata.mvpFootprint as PlanZoneSpan | undefined)
+  return canvasObjectsToLayoutPlan(rooms, footprint, facing ?? 'east', connections, layoutMetadata.mvpFootprint as PlanZoneSpan | undefined, floorHeight)
 }
 
 /** Server pieces as editor objects, marked so the next furnish replaces them. */

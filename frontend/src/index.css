@@ -32,6 +32,21 @@
     background: transparent;
   }
 
+  /* Number fields: no browser spinner buttons. Drag sideways to change the
+     value, click to type, arrow keys to step (utils/numberScrub.ts). */
+  input[type='number'] {
+    appearance: textfield;
+    -moz-appearance: textfield;
+  }
+  input[type='number']::-webkit-inner-spin-button,
+  input[type='number']::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type='number']:not(:focus, :disabled, :read-only) {
+    cursor: ew-resize;
+  }
+
   /* Settings > Preferences > Reduce motion (utils/preferences.ts). */
   html.reduce-motion *,
   html.reduce-motion *::before,

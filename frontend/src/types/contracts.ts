@@ -126,6 +126,8 @@ export interface LayoutPlan {
   connections?: Connection[]
   /** The building's outline on the plot; absent when it fills the plot. */
   footprint?: PlanZoneSpan
+  /** Floor to floor in metres; absent when it is the default 3. */
+  floor_height_m?: number
 }
 
 export type ConnectionKind = 'wall' | 'door' | 'open'

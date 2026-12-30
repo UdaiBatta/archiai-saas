@@ -213,9 +213,6 @@ export const BLOCK_GAP_M = 0.08
 
 /** The camera a plan opens with in the layout stage: true isometric. */
 export const DEFAULT_LAYOUT_PRESET: Exclude<CameraPreset, 'top'> = 'axo'
-/** Blocks style: the camera stays at least 20 degrees above the ground, so
- * rooms are never seen edge-on behind their walls (OrbitControls polar angle). */
-export const BLOCKS_MAX_POLAR_ANGLE = (70 * Math.PI) / 180
 
 /** Blocks style: one fixed light from high over the camera's side (south-east),
  * so faces read by tone and shadows stay short; no time of day. */

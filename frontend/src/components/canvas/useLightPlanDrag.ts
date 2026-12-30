@@ -4,8 +4,10 @@ import { capabilitiesOf, isEngineWall } from '../../store/componentRegistry'
 import { hasCrossedMoveThreshold, objectPointerIntent, type InteractionMode, type PointerIntent } from '../../store/interactionModel'
 import { roomOutline, type OutlinePoint } from '../../store/roomOutline'
 import { wallRun } from '../../store/wallLines'
+import type { PlanAxis } from '../../store/moveAssist'
 import { resizeRoomFromPlanHandle, snappedCoord, type PlanPoint, type PlanResizeHandle } from './plan2dGeometry'
-import { cloneRoom, movedTo, planEditPatch } from './topViewModel'
+import { cloneRoom, planEditPatch } from './topViewModel'
+import { startMove, type Move } from './moveSession'
 
 interface Drag {
   pointerId: number
@@ -24,8 +26,10 @@ const clamp = (value: number, lo: number, span: number) => Math.min(lo + span, M
  * steps the 3D view makes, from plain SVG pointer events. One drag runs at a
  * time; the svg forwards move/up to it.
  */
-export function useLightPlanDrag({ readOnly, toPlan, svg }: {
+export function useLightPlanDrag({ readOnly, toPlan, tolerance, svg }: {
   readOnly: boolean
+  /** Metres within which a moved room lines up with another. */
+  tolerance: number
   toPlan: (event: { clientX: number; clientY: number }) => PlanPoint
   svg: () => SVGSVGElement | null
 }) {
@@ -59,8 +63,8 @@ export function useLightPlanDrag({ readOnly, toPlan, svg }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- finish only reads refs and the store
   }, [])
 
-  /** Drag `room` from `before`: preview without history, then one undo step or a full restore. */
-  const edit = (before: Room, action: 'object.moved' | 'object.resized', preview: (point: PlanPoint) => Partial<Room> | null) => {
+  /** Resize from `before`: preview without history, then one undo step or a full restore. */
+  const edit = (before: Room, preview: (point: PlanPoint) => Partial<Room> | null) => {
     const historySnapshot = useCanvasStore.getState().createHistorySnapshot()
     return {
       move: (point: PlanPoint) => {
@@ -73,7 +77,7 @@ export function useLightPlanDrag({ readOnly, toPlan, svg }: {
         const patch = current && planEditPatch(before, current)
         if (!patch) return
         if (cancelled) updateRoom(before.id, { position: before.position, size: before.size, polygonVertices: before.polygonVertices }, { log: false })
-        else updateRoom(before.id, patch, { action, previousValue: before, historySnapshot })
+        else updateRoom(before.id, patch, { action: 'object.resized', previousValue: before, historySnapshot })
       },
     }
   }
@@ -110,32 +114,35 @@ export function useLightPlanDrag({ readOnly, toPlan, svg }: {
       state.selectRoom(room.id)
       return
     }
-    const before = cloneRoom(room)
-    const moving = edit(before, 'object.moved', (point) => movedTo(before, {
-      x: before.position.x + point.x - at.x,
-      y: before.position.y,
-      z: before.position.z + point.z - at.z,
-    }))
+    beginMove(room, event, null)
+  }
+
+  /** Move `room` once the pointer has really moved, free or along one axis. */
+  const beginMove = (room: Room, event: PointerEvent, lock: PlanAxis | null) => {
+    const at = toPlan(event)
     const from = { x: event.clientX, y: event.clientY }
-    let started = false
+    let moving: Move | null = null
     start(event, 'select', 'pendingMove', {
-      ...moving,
-      move: (point, moveEvent) => {
-        if (!started && !hasCrossedMoveThreshold(from, { x: moveEvent.clientX, y: moveEvent.clientY })) return
-        if (!started) {
-          started = true
+      move: (point, now) => {
+        if (!moving) {
+          if (!hasCrossedMoveThreshold(from, { x: now.clientX, y: now.clientY })) return
+          moving = startMove(room, { lock, tolerance })
           useCanvasStore.getState().setInteractionMode('move')
           useCanvasStore.getState().setPointerIntent('moving')
         }
-        moving.move(point)
+        moving.to({ x: room.position.x + point.x - at.x, z: room.position.z + point.z - at.z }, now.shiftKey)
       },
+      end: (cancelled) => moving?.end(cancelled),
     })
+  }
+  const beginAxis = (room: Room, axis: PlanAxis) => (event: PointerEvent) => {
+    if (event.button === 0) beginMove(room, event, axis)
   }
 
   const beginResize = (room: Room, handle: PlanResizeHandle) => (event: PointerEvent) => {
     if (event.button !== 0) return
     const before = cloneRoom(room)
-    start(event, 'resize', 'resizing', edit(before, 'object.resized', (point) => {
+    start(event, 'resize', 'resizing', edit(before, (point) => {
       const { snapToGrid, gridSize, floors } = useCanvasStore.getState()
       return resizeRoomFromPlanHandle({
         room: before, handle, point, snapToGrid, gridSize,
@@ -194,6 +201,7 @@ export function useLightPlanDrag({ readOnly, toPlan, svg }: {
     plot,
     start,
     beginObject,
+    beginAxis,
     beginResize,
     beginShape,
     beginPlot,

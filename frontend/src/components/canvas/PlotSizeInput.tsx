@@ -1,7 +1,18 @@
 import { useEffect, useState } from 'react'
 
-/** A typed plot dimension: shows the size, takes a new one on Enter or blur. */
-export function PlotSizeInput({ label, value, readOnly, onCommit }: { label: string; value: number; readOnly: boolean; onCommit: (value: number) => void }) {
+interface PlotSizeInputProps {
+  label: string
+  /** What it measures, for screen readers. */
+  name: string
+  value: number
+  min?: number
+  max?: number
+  readOnly: boolean
+  onCommit: (value: number) => void
+}
+
+/** A dimension on the drawing: shows the size, takes a new one on Enter or blur. */
+export function PlotSizeInput({ label, name, value, min = 1, max = 200, readOnly, onCommit }: PlotSizeInputProps) {
   const [draft, setDraft] = useState(String(value))
   useEffect(() => setDraft(String(value)), [value])
   const commit = () => {
@@ -10,13 +21,17 @@ export function PlotSizeInput({ label, value, readOnly, onCommit }: { label: str
     else setDraft(String(value))
   }
   return (
-    <label className="flex items-center gap-1 whitespace-nowrap rounded-md border border-ink/15 bg-graphite-800/90 px-1.5 py-0.5 font-mono text-[11px] text-ink shadow-md backdrop-blur">
-      <span className="text-muted-light">{label}</span>
+    <label
+      // Its presses are its own: the 3D view under it would turn or deselect.
+      onPointerDown={(event) => event.stopPropagation()}
+      className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg border border-ink/15 bg-graphite-800/95 px-2.5 font-mono text-xs text-ink shadow-md transition-colors focus-within:border-accent hover:border-ink/35"
+    >
+      <span className="text-[10px] text-muted">{label}</span>
       <input
-        aria-label={`Plot ${label === 'W' ? 'width' : 'depth'} in metres`}
+        aria-label={name}
         type="number"
-        min={1}
-        max={200}
+        min={min}
+        max={max}
         step={0.1}
         value={draft}
         readOnly={readOnly}
@@ -27,9 +42,11 @@ export function PlotSizeInput({ label, value, readOnly, onCommit }: { label: str
           if (event.key === 'Enter') (event.target as HTMLInputElement).blur()
           if (event.key === 'Escape') setDraft(String(value))
         }}
-        className="w-14 bg-transparent text-right tabular-nums outline-none [appearance:textfield]"
+        // As wide as its number, so nothing floats in empty space.
+        style={{ width: `${Math.max(2, draft.length) + 0.5}ch` }}
+        className="bg-transparent text-right tabular-nums outline-none"
       />
-      <span className="text-muted-light">m</span>
+      <span className="text-[10px] text-muted">m</span>
     </label>
   )
 }

@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { OrbitControls, Grid, Html, Line, Edges, GizmoHelper, GizmoViewcube } from '@react-three/drei'
+import { OrbitControls, Grid, Html, Line, Edges } from '@react-three/drei'
 import * as THREE from 'three'
 import { CanvasViewMode, useCanvasStore } from '../../store/canvasStore'
-import { canClearSelectionFromEmptyCanvas } from '../../store/interactionModel'
+import { canClearSelectionFromEmptyCanvas, isClick } from '../../store/interactionModel'
 import { edgeCardinals, northAngleDeg, parseOrientation, type ScreenEdge } from './orientationModel'
 import { sunAt } from './sunModel'
 import { useSunContext } from '../../analysis/sunStore'
-import { BLOCKS_LIGHT_DIRECTION, BLOCKS_MAX_POLAR_ANGLE, BLOCK_COLORS, MODEL_COLORS, PERSPECTIVE_FOV, presetView, sceneExtent, shadowFrustum, type CameraPreset } from './modelView'
+import { BLOCKS_LIGHT_DIRECTION, BLOCK_COLORS, MODEL_COLORS, PERSPECTIVE_FOV, presetView, sceneExtent, shadowFrustum, type CameraPreset } from './modelView'
 import { parseMasses, parseSite } from '../../site/siteTypes'
 import { PlotBoundary } from './PlotBoundary'
 import { poseOf, poseOfView, useViewTransition, type CameraPose } from './viewTransition'
@@ -64,11 +64,13 @@ export function Scene({ orbitRef, readOnly = false, viewMode = '3d', modelStage 
   const isPlanView = viewMode !== '3d'
   const studio = site && !isPlanView
   const topView = !isPlanView && preset === 'top'
-  const mouseButtons = isPlanView
-    ? { LEFT: undefined, MIDDLE: undefined, RIGHT: THREE.MOUSE.PAN }
-    : topView
-      ? { LEFT: undefined, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN }
-      : { LEFT: undefined, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN }
+  // The left button (or one finger) turns the model, or slides the flat plan:
+  // a trackpad has no middle button. Handles and the selected object switch
+  // the controls off while they are dragged. The other buttons pan, and Shift
+  // swaps turning and panning (OrbitControls does that itself).
+  const flat = isPlanView || topView
+  const mouseButtons = { LEFT: flat ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN }
+  const touches = { ONE: flat ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }
   // Floor slab: thin in plan view, thicker in 3D so multi-floor separation is visible
   const slabHeight = isPlanView ? 0.06 : 0.45
   const isMultiFloor = floors.length > 1
@@ -362,32 +364,22 @@ export function Scene({ orbitRef, readOnly = false, viewMode = '3d', modelStage 
       <OrbitControls
         ref={orbitRef as RefObject<any>}
         makeDefault
-        enableRotate={!isPlanView && !topView}
+        enableRotate={!flat}
         enablePan
         enableZoom
+        zoomToCursor
         screenSpacePanning
         mouseButtons={mouseButtons}
-        maxPolarAngle={blocks ? BLOCKS_MAX_POLAR_ANGLE : Math.PI}
+        touches={touches}
       />
-      {studio && !topView && (
-        <GizmoHelper alignment="top-right" margin={[76, 160]} renderPriority={2}>
-          <GizmoViewcube
-            color={MODEL_COLORS.wall}
-            textColor="#2f2e2b"
-            strokeColor="#8a877f"
-            hoverColor="#FF9A7A"
-            opacity={0.95}
-          />
-        </GizmoHelper>
-      )}
 
       {/* Invisible ground plane — click-to-place when a tool is armed,
           otherwise deselects when clicking empty canvas. */}
       <mesh
         rotation={[-Math.PI / 2, 0, 0]}
         position={[0, -0.01, 0]}
-        onPointerDown={(event) => {
-          if (readOnly) return
+        onClick={(event) => {
+          if (readOnly || !isClick(event)) return
           const state = useCanvasStore.getState()
           if (event.button === 0 && state.measureMode) {
             event.stopPropagation()

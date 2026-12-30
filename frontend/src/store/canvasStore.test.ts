@@ -290,7 +290,7 @@ describe('addObject', () => {
     const room = useCanvasStore.getState().rooms[0]
     expect(room.floorId).toBe('floor_1')
     expect(room.floorLevel).toBe(1)
-    expect(room.position.y).toBe(4.7)
+    expect(room.position.y).toBeCloseTo(4.8) // fills its 3.2 m storey
   })
 })
 

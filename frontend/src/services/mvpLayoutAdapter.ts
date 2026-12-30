@@ -1,4 +1,5 @@
-import { floorName, type CanvasLayout, type Room } from '../store/canvasStore'
+import { DEFAULT_FLOOR_HEIGHT, floorName, type CanvasLayout, type Room } from '../store/canvasStore'
+import { clampFloorHeight } from '../store/floorHeight'
 import type {
   Connection,
   Facing,
@@ -12,7 +13,8 @@ import type {
 } from '../types/contracts'
 import { canonicalQuarterTurn, quarterTurnSwapsAxes } from '../utils/quarterTurn'
 
-const WALL_HEIGHT_M = 3
+/** Floor to floor; the server leaves the default out. */
+const storeyOf = (layout: LayoutPlan) => layout.floor_height_m ?? DEFAULT_FLOOR_HEIGHT
 const FALLBACK_COLOR = '#94a3b8'
 
 const ROOM_COLORS: Partial<Record<string, string>> = {
@@ -56,6 +58,7 @@ function isPlanRoomType(value: unknown): value is string {
 function wallObject(layout: LayoutPlan, index: number): Room {
   const wall = layout.walls[index]
   const floor = wall.floor ?? 0
+  const storey = storeyOf(layout)
   const dx = wall.x2 - wall.x1
   const dy = wall.y2 - wall.y1
   const horizontal = Math.abs(dx) >= Math.abs(dy)
@@ -69,12 +72,12 @@ function wallObject(layout: LayoutPlan, index: number): Room {
     floorLevel: floor,
     position: {
       x: round3((wall.x1 + wall.x2) / 2),
-      y: floor * WALL_HEIGHT_M + WALL_HEIGHT_M / 2,
+      y: floor * storey + storey / 2,
       z: round3((wall.y1 + wall.y2) / 2),
     },
     size: {
       w: round3(horizontal ? length : wall.thickness),
-      h: WALL_HEIGHT_M,
+      h: storey,
       d: round3(horizontal ? wall.thickness : length),
     },
     rotation: { x: 0, y: 0, z: 0 },
@@ -111,6 +114,7 @@ function doorObject(layout: LayoutPlan, index: number): Room | null {
   const wall = layout.walls.find((candidate) => candidate.id === door.wall_ref)
   if (!wall) return null
   const floor = door.floor ?? wall.floor ?? 0
+  const storey = storeyOf(layout)
 
   const dx = wall.x2 - wall.x1
   const dy = wall.y2 - wall.y1
@@ -128,7 +132,7 @@ function doorObject(layout: LayoutPlan, index: number): Room | null {
     hostWallId: wall.id,
     position: {
       x: round3(wall.x1 + (length ? dx / length : 0) * at),
-      y: floor * WALL_HEIGHT_M + 1.05,
+      y: floor * storey + 1.05,
       z: round3(wall.y1 + (length ? dy / length : 0) * at),
     },
     size: {
@@ -151,6 +155,7 @@ function windowObject(layout: LayoutPlan, index: number): Room | null {
   const wall = opening && layout.walls.find((candidate) => candidate.id === opening.wall_ref)
   if (!opening || !wall) return null
   const floor = opening.floor ?? wall.floor ?? 0
+  const storey = storeyOf(layout)
   const dx = wall.x2 - wall.x1
   const dy = wall.y2 - wall.y1
   const length = Math.hypot(dx, dy)
@@ -167,7 +172,7 @@ function windowObject(layout: LayoutPlan, index: number): Room | null {
     hostWallId: wall.id,
     position: {
       x: round3(wall.x1 + (length ? dx / length : 0) * at),
-      y: floor * WALL_HEIGHT_M + WINDOW_SILL_M + WINDOW_HEIGHT_M / 2,
+      y: floor * storey + WINDOW_SILL_M + WINDOW_HEIGHT_M / 2,
       z: round3(wall.y1 + (length ? dy / length : 0) * at),
     },
     size: {
@@ -218,6 +223,7 @@ export function layoutPlanToCanvas(
   layout: LayoutPlan,
   options: AdapterOptions = {},
 ): CanvasLayout {
+  const storey = storeyOf(layout)
   const roomObjects: Room[] = layout.rooms.map((room) => {
     const swapsAxes = quarterTurnSwapsAxes(room.rotation)
     const floor = room.floor ?? 0
@@ -240,12 +246,12 @@ export function layoutPlanToCanvas(
       floorLevel: floor,
       position: {
         x: centerX,
-        y: floor * WALL_HEIGHT_M + WALL_HEIGHT_M / 2,
+        y: floor * storey + storey / 2,
         z: centerZ,
       },
       size: {
         w: swapsAxes ? room.h : room.w,
-        h: WALL_HEIGHT_M,
+        h: storey,
         d: swapsAxes ? room.w : room.h,
       },
       rotation: { x: 0, y: room.rotation, z: 0 },
@@ -302,14 +308,14 @@ export function layoutPlanToCanvas(
         : {}),
     },
     building: {
-      floorHeight: WALL_HEIGHT_M,
+      floorHeight: storey,
       footprint,
     },
     floors: Array.from({ length: totalFloors }, (_, index) => index + lowest).map((floor) => ({
       id: `floor_${floor}`,
       name: floorName(floor),
       level: floor,
-      elevation: floor * WALL_HEIGHT_M,
+      elevation: floor * storey,
       footprint,
       rooms: objects.filter((object) => (object.floorLevel ?? 0) === floor),
     })),
@@ -334,6 +340,7 @@ export function canvasObjectsToLayoutPlan(
   facing: Facing,
   connections: Connection[] = [],
   building?: PlanZoneSpan,
+  floorHeight = DEFAULT_FLOOR_HEIGHT,
 ): LayoutPlan {
   const rooms = objects
     .filter(
@@ -464,6 +471,7 @@ export function canvasObjectsToLayoutPlan(
     ...(windows.length ? { windows } : {}),
     ...(connections.length ? { connections } : {}),
     ...(frame ? { footprint: frame } : {}),
+    ...(floorHeight === DEFAULT_FLOOR_HEIGHT ? {} : { floor_height_m: clampFloorHeight(floorHeight) }),
   }
 }
 

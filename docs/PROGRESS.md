@@ -48,6 +48,10 @@ _Last updated: 2026-10-14_
 - [x] On-screen zoom in / out / fit in Top and Axo (PR #48)
 - [x] Ambient occlusion opt-in, off by default: Persp stays light (PR #48)
 - [x] Merged meshes: ~60 draw calls per frame for a 17-room villa (PR #48)
+- [x] Drag to turn the model (trackpad and touch too), a view cube with all six sides
+- [x] Exact moves: axis arrows, Shift / X / Z lock, typed distances, alignment guides, arrow keys
+- [x] Side views (elevations): drag or type the floor height, carry a room to another storey
+- [x] Number fields change by dragging sideways
 
 ## P2: Site & massing — PR #47 (in progress)
 

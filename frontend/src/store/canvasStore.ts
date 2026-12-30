@@ -14,6 +14,7 @@ import type { InteractionMode, PointerIntent } from './interactionModel'
 import { quarterTurnPlanSize } from '../utils/quarterTurn'
 import { snapDoorToWall, upsertConnection } from './connections'
 import { snapToNeighbours } from './edgeSnap'
+import { clampFloorHeight, withFloorHeight } from './floorHeight'
 import { moveWallRun, wallRun } from './wallLines'
 import { outlinePatch, simplifyOutline, type OutlinePoint } from './roomOutline'
 import type { Connection, ConnectionKind } from '../types/contracts'
@@ -128,6 +129,8 @@ interface UpdateOptions {
   log?: boolean
   previousValue?: unknown
   historySnapshot?: CanvasHistorySnapshot
+  /** Axes a moved room may still snap along; default both (see moveAssist). */
+  snapAxes?: ('x' | 'z')[]
 }
 
 interface CanvasState {
@@ -245,6 +248,9 @@ interface CanvasState {
   addFloorAbove: () => void
   addFloorBelow: () => void
   removeFloor: (level: number) => void
+  /** Floor to floor for the whole building. A drag previews with `log: false`,
+   * always from the same snapshot, then commits as one undo step. */
+  setFloorHeight: (height: number, options?: { log?: boolean; historySnapshot?: CanvasHistorySnapshot }) => void
   loadRooms: (rooms: Room[]) => void
   loadLayout: (layout: CanvasLayout) => void
   /** Swap in a different plan (e.g. a chosen option) as ONE undoable edit.
@@ -256,7 +262,8 @@ interface CanvasState {
 }
 
 export const MIN_RESIZE_DIMENSION = 0.5
-export const DEFAULT_FLOOR_HEIGHT = 3.2
+/** The contract's default (LayoutPlan.floor_height_m). */
+export const DEFAULT_FLOOR_HEIGHT = 3
 /** The storeys the server accepts (Storey in backend schemas/layout_plan.py). */
 const LOWEST_FLOOR = -5
 const HIGHEST_FLOOR = 20
@@ -571,13 +578,11 @@ function inferAction(patch: Partial<Omit<Room, 'id'>>): CanvasEditAction {
   return 'object.updated'
 }
 
-function applyGridToPosition(position: Room['position'], state: CanvasState) {
+function applyGridToPosition(position: Room['position'], state: CanvasState, axes: readonly ('x' | 'z')[] = ['x', 'z']) {
   if (!state.snapToGrid) return position
-  return {
-    ...position,
-    x: snapValue(position.x, state.gridSize),
-    z: snapValue(position.z, state.gridSize),
-  }
+  const snapped = { ...position }
+  for (const axis of axes) snapped[axis] = snapValue(position[axis], state.gridSize)
+  return snapped
 }
 
 function withFloorElevation(room: Room, floors: CanvasFloor[]) {
@@ -595,8 +600,10 @@ function offsetForPaste(state: CanvasState, pasteCount: number) {
   return Math.max(state.gridSize || 1, 1) * (pasteCount + 1)
 }
 
-function defaultRoomForType(objectType: CanvasObjectType, floor: CanvasFloor, x: number, z: number): Room {
+function defaultRoomForType(objectType: CanvasObjectType, floor: CanvasFloor, floorHeight: number, x: number, z: number): Room {
   const definition = COMPONENT_REGISTRY[objectType]
+  // Rooms and stairs fill their storey.
+  const size = objectType === 'room' || objectType === 'stair' ? { ...definition.defaultSize, h: floorHeight } : definition.defaultSize
   return {
     id: nextId(objectType),
     label: definition.label,
@@ -604,8 +611,8 @@ function defaultRoomForType(objectType: CanvasObjectType, floor: CanvasFloor, x:
     objectType,
     floorId: floor.id,
     floorLevel: floor.level,
-    position: { x, y: floor.elevation + definition.defaultSize.h / 2, z },
-    size: definition.defaultSize,
+    position: { x, y: floor.elevation + size.h / 2, z },
+    size,
     rotation: { x: 0, y: 0, z: 0 },
     color: definition.defaultColor,
   }
@@ -764,6 +771,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
             z: finiteNumber(patchPosition.z, room.position.z),
           },
           state,
+          options?.snapAxes,
         )
         updated.position = clampToFootprint(
           nextPosition,
@@ -799,7 +807,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
         const others = state.rooms.filter(
           (other) => other.id !== id && other.objectType === 'room' && (other.floorLevel ?? 0) === (updated.floorLevel ?? 0),
         )
-        updated = snapToNeighbours(updated, room, others)
+        updated = snapToNeighbours(updated, room, others, options?.snapAxes)
       }
 
       // A hosted door slides along its wall; between two rooms, where it
@@ -1243,7 +1251,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
   addObjectAt: (objectType, x, z) =>
     set((state) => {
       const floor = activeFloorForState(state)
-      let newObject = defaultRoomForType(objectType, floor, x, z)
+      let newObject = defaultRoomForType(objectType, floor, state.floorHeight, x, z)
       newObject.position = clampToFootprint(
         newObject.position,
         newObject.size,
@@ -1380,6 +1388,15 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
         selectedId: null,
         ...pushHistory(state),
         ...markUnsaved(),
+      }
+    }),
+  setFloorHeight: (value, options) =>
+    set((state) => {
+      const height = clampFloorHeight(value)
+      if (height === state.floorHeight && !options?.historySnapshot) return state
+      return {
+        ...withFloorHeight(options?.historySnapshot ?? state, height),
+        ...(options?.log === false ? {} : { ...pushHistory(state, options?.historySnapshot), ...markUnsaved() }),
       }
     }),
   removeFloor: (level) =>

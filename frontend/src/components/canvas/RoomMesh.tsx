@@ -3,13 +3,19 @@ import { useShallow } from 'zustand/react/shallow'
 import { Edges, Html } from '@react-three/drei'
 import { useThree, type ThreeEvent } from '@react-three/fiber'
 import type { MutableRefObject, RefObject } from 'react'
-import { cloneRoom, movedTo } from './topViewModel'
+import { cloneRoom } from './topViewModel'
+import { dragPlane, levelAt, type DragPlane } from './dragPlane'
+import { useHandleMetres } from './HandleMark'
+import { ALIGN_PX, startMove, type Move } from './moveSession'
+import { AxisArrows } from './AxisArrows'
+import { useViewSide } from './ViewLink'
 import { useWallLineDrag } from './useWallLineDrag'
 import * as THREE from 'three'
-import { CanvasHistorySnapshot, CanvasViewMode, Room, useCanvasStore } from '../../store/canvasStore'
+import { CanvasViewMode, Room, useCanvasStore } from '../../store/canvasStore'
 import { capabilitiesOf } from '../../store/componentRegistry'
 import {
   hasCrossedMoveThreshold,
+  isClick,
   isPrimaryPointerButton,
   objectPointerIntent,
   type ScreenPoint,
@@ -49,10 +55,9 @@ interface PendingMove {
   pointerId: number
   startScreen: ScreenPoint
   startRoom: Room
-  historySnapshot: CanvasHistorySnapshot
-  plane: THREE.Plane
-  offset: { x: number; z: number }
-  moving: boolean
+  drag: DragPlane
+  /** Set once the pointer has really moved (not a click). */
+  move: Move | null
 }
 
 /** Edge lines of a w x h x d box, rebuilt only when the size changes and
@@ -88,7 +93,7 @@ export function RoomMesh({
   const wallDrag = useWallLineDrag(room, orbitRef as MutableRefObject<{ enabled: boolean } | null>)
   const selectedId = useCanvasStore((s) => s.selectedId)
   const selectRoom = useCanvasStore((s) => s.selectRoom)
-  const updateRoom = useCanvasStore((s) => s.updateRoom)
+  const metres = useHandleMetres()
   const showDimensions = useCanvasStore((s) => s.showDimensions)
   const setInteractionMode = useCanvasStore((s) => s.setInteractionMode)
   const setPointerIntent = useCanvasStore((s) => s.setPointerIntent)
@@ -107,6 +112,8 @@ export function RoomMesh({
     : null, [solid3d, room, hostedOpenings])
 
   const isSelected = selectedId === room.id
+  // Only the selection's handles care, so only it re-renders on a turn.
+  const side = useViewSide((s) => (isSelected ? s.side : null))
   const definition = capabilitiesOf(room)
   const isThinComponent =
     definition.renderingTreatment === 'thin' ||
@@ -172,60 +179,49 @@ export function RoomMesh({
   useEffect(() => {
     if (readOnly) return
     const cancelInteraction = () => {
-      const pending = pendingMoveRef.current
-      if (pending?.moving) {
-        updateRoom(room.id, movedTo(pending.startRoom, pending.startRoom.position), { log: false })
-      }
+      pendingMoveRef.current?.move?.end(true)
       resetMoveState()
     }
 
     window.addEventListener('archiai:cancel-canvas-interaction', cancelInteraction)
     return () => window.removeEventListener('archiai:cancel-canvas-interaction', cancelInteraction)
-  }, [readOnly, room.id, updateRoom])
+  }, [readOnly, room.id])
 
   const handlePointerDown = (event: ThreeEvent<PointerEvent>) => {
     if (readOnly) return
     if (!isPrimaryPointerButton(event.button)) return
-    const state = useCanvasStore.getState()
-    if (state.placementMode) {
-      event.stopPropagation()
-      state.addObjectAt(state.placementMode, event.point.x, event.point.z)
-      return
-    }
+    const { placementMode, measureMode } = useCanvasStore.getState()
+    if (placementMode || measureMode) return
 
     if (wallDrag.onPointerDown(event, isSelected)) return
 
-    const intent = objectPointerIntent(event.button, isSelected, definition)
-    if (intent === 'idle') return
-
+    // Not selected yet: a click selects it (below), a drag turns the view.
+    if (objectPointerIntent(event.button, isSelected, definition) !== 'pendingMove') return
     event.stopPropagation()
 
-    if (intent === 'selecting') {
-      selectRoom(room.id)
-      setPointerIntent('idle')
-      return
-    }
-
-    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -room.position.y)
-    const hit = new THREE.Vector3()
-    if (!event.ray.intersectPlane(plane, hit)) {
-      setPointerIntent('idle')
-      return
-    }
-
+    const drag = dragPlane(event, event.point)
+    if (!drag) return
     pendingMoveRef.current = {
       pointerId: event.pointerId,
       startScreen: { x: event.clientX, y: event.clientY },
       startRoom: cloneRoom(room),
-      historySnapshot: useCanvasStore.getState().createHistorySnapshot(),
-      plane,
-      offset: {
-        x: hit.x - room.position.x,
-        z: hit.z - room.position.z,
-      },
-      moving: false,
+      drag,
+      move: null,
     }
     setPointerIntent('pendingMove')
+    // From the first pixel this drag is the object's, not the camera's, and
+    // it stays so when the pointer slips off the object.
+    if (orbitRef.current) orbitRef.current.enabled = false
+    ;(event.target as Element & { setPointerCapture?: (id: number) => void }).setPointerCapture?.(event.pointerId)
+  }
+
+  const handleClick = (event: ThreeEvent<MouseEvent>) => {
+    if (!isClick(event)) return
+    const state = useCanvasStore.getState()
+    if (state.measureMode) return // the ground under it takes the point
+    event.stopPropagation()
+    if (state.placementMode) state.addObjectAt(state.placementMode, event.point.x, event.point.z)
+    else if (definition.canSelect && !isSelected) selectRoom(room.id)
   }
 
   const handlePointerMove = (event: ThreeEvent<PointerEvent>) => {
@@ -234,32 +230,19 @@ export function RoomMesh({
     if (!pending || pending.pointerId !== event.pointerId) return
     event.stopPropagation()
 
-    if (!pending.moving) {
-      if (!hasCrossedMoveThreshold(pending.startScreen, { x: event.clientX, y: event.clientY })) {
-        return
-      }
-      pending.moving = true
+    if (!pending.move) {
+      if (!hasCrossedMoveThreshold(pending.startScreen, { x: event.clientX, y: event.clientY })) return
+      pending.move = startMove(pending.startRoom, { lock: pending.drag.across, tolerance: metres(ALIGN_PX) })
       setInteractionMode('move')
       setPointerIntent('moving')
-      if (orbitRef.current) orbitRef.current.enabled = false
-      const target = event.target as EventTarget & {
-        setPointerCapture?: (pointerId: number) => void
-      }
-      target.setPointerCapture?.(event.pointerId)
     }
 
-    const hit = new THREE.Vector3()
-    if (!event.ray.intersectPlane(pending.plane, hit)) return
-
-    updateRoom(
-      room.id,
-      movedTo(pending.startRoom, {
-        x: hit.x - pending.offset.x,
-        y: pending.startRoom.position.y,
-        z: hit.z - pending.offset.z,
-      }),
-      { log: false },
-    )
+    const by = pending.drag.moved(event)
+    if (!by) return
+    const { position, floorLevel = 0, hostWallId } = pending.startRoom
+    pending.move.to({ x: position.x + by.x, z: position.z + by.z }, event.shiftKey)
+    // In a side view, up and down carries it to another storey.
+    if (pending.drag.across && typeof hostWallId !== 'string') pending.move.toLevel(levelAt(floorLevel, by.y))
   }
 
   const finishPointerDrag = (event: ThreeEvent<PointerEvent>) => {
@@ -267,30 +250,7 @@ export function RoomMesh({
     const pending = pendingMoveRef.current
     if (!pending || pending.pointerId !== event.pointerId) return
     event.stopPropagation()
-
-    const current = useCanvasStore
-      .getState()
-      .rooms.find((candidate) => candidate.id === room.id)
-    if (current && pending.moving) {
-      const cancelled = event.type === 'pointercancel'
-      const moved =
-        Math.abs(current.position.x - pending.startRoom.position.x) > 0.001 ||
-        Math.abs(current.position.z - pending.startRoom.position.z) > 0.001
-      if (moved && cancelled) {
-        updateRoom(room.id, movedTo(pending.startRoom, pending.startRoom.position), { log: false })
-      } else if (moved) {
-        updateRoom(
-          room.id,
-          movedTo(pending.startRoom, current.position),
-          {
-            action: 'object.moved',
-            previousValue: pending.startRoom,
-            historySnapshot: pending.historySnapshot,
-          },
-        )
-      }
-    }
-
+    pending.move?.end(event.type === 'pointercancel')
     const target = event.target as EventTarget & {
       releasePointerCapture?: (pointerId: number) => void
     }
@@ -310,6 +270,7 @@ export function RoomMesh({
         THREE.MathUtils.degToRad(room.rotation.y),
         THREE.MathUtils.degToRad(room.rotation.z),
       ]}
+      onClick={readOnly ? undefined : handleClick}
       onPointerDown={readOnly ? undefined : handlePointerDown}
       onPointerMove={readOnly ? undefined : handlePointerMove}
       onPointerUp={readOnly ? undefined : finishPointerDrag}
@@ -450,9 +411,12 @@ export function RoomMesh({
       {!plan && !modelStage && isSelected && (isPlanView || room.objectType === 'room') && !room.polygonVertices && (
         <ResizeHandles room={room} orbitRef={orbitRef} readOnly={readOnly} />
       )}
+      {!modelStage && isSelected && !readOnly && definition.canMove && typeof room.hostWallId !== 'string' && (
+        <AxisArrows room={room} orbitRef={orbitRef} plan={plan} />
+      )}
       {/* Shaping works the same in Top (plan) and 3D; in Top the grips sit
           above the plan annotations. */}
-      {!modelStage && isSelected && !readOnly && room.objectType === 'room' && (
+      {!modelStage && isSelected && !readOnly && !side && room.objectType === 'room' && (
         <ShapeHandles
           room={room}
           orbitRef={orbitRef as RefObject<{ enabled: boolean }>}

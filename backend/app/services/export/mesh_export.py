@@ -17,7 +17,6 @@ import trimesh
 from shapely.geometry import Polygon
 from shapely.geometry.polygon import orient
 
-from app.config.mvp_defaults import WALL_HEIGHT_M
 from app.schemas.layout_plan import LayoutPlan
 from app.services.export.model import DOOR_HEIGHT_M, SLAB_THICKNESS_M, WINDOW_HEAD_M, WINDOW_SILL_M, Building, building_from_plan
 
@@ -77,13 +76,13 @@ def building_meshes(building: Building) -> dict[str, trimesh.Trimesh]:
         ux, uz = (wall.x2 - wall.x1) / length, (wall.y2 - wall.y1) / length
         angle = -np.arctan2(uz, ux)  # plan y is scene z; rotate X onto the wall
         pieces: list[tuple[float, float, float, float]] = [
-            (start, end, 0.0, WALL_HEIGHT_M) for start, end in wall.solid_spans()
+            (start, end, 0.0, building.floor_height) for start, end in wall.solid_spans()
         ]
         for opening in wall.openings:
             if opening.sill > 0:
                 pieces.append((opening.start, opening.end, 0.0, opening.sill))
-            if opening.head < WALL_HEIGHT_M:
-                pieces.append((opening.start, opening.end, opening.head, WALL_HEIGHT_M))
+            if opening.head < building.floor_height:
+                pieces.append((opening.start, opening.end, opening.head, building.floor_height))
         for index, (start, end, bottom, top) in enumerate(pieces):
             if end - start <= 1e-3 or top - bottom <= 1e-3:
                 continue

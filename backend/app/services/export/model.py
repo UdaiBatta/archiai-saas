@@ -91,14 +91,14 @@ class Building:
     floors: list[int]
     rooms: list[RoomGeom] = field(default_factory=list)
     walls: list[WallGeom] = field(default_factory=list)
+    floor_height: float = WALL_HEIGHT_M
 
     def north_up(self, x: float, y: float) -> tuple[float, float]:
         """Plan (y grows south) -> drawing (y grows north)."""
         return (x, self.depth - y)
 
-    @staticmethod
-    def elevation(floor: int) -> float:
-        return floor * WALL_HEIGHT_M
+    def elevation(self, floor: int) -> float:
+        return floor * self.floor_height
 
 
 def storey_name(floor: int) -> str:
@@ -135,4 +135,7 @@ def building_from_plan(plan: LayoutPlan) -> Building:
         for r in plan.rooms
     ]
     floors = sorted({r.floor for r in plan.rooms} | {w.floor for w in walls}) or [0]
-    return Building(width=plan.plot.width_m, depth=plan.plot.depth_m, floors=floors, rooms=rooms, walls=walls)
+    return Building(
+        width=plan.plot.width_m, depth=plan.plot.depth_m, floors=floors, rooms=rooms, walls=walls,
+        floor_height=plan.floor_height_m,
+    )

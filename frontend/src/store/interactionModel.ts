@@ -36,6 +36,10 @@ export function hasCrossedMoveThreshold(
   return screenDistance(start, current) >= threshold
 }
 
+/** A press that stayed put. Dragging turns or slides the view, so only a click
+ * selects, places or deselects (`delta`: pixels moved, from React Three Fiber). */
+export const isClick = (event: { delta: number }) => event.delta < MOVE_INTENT_THRESHOLD_PX
+
 export function objectPointerIntent(
   button: number,
   isSelected: boolean,
