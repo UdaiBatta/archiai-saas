@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useCanvasStore } from '../../store/canvasStore'
-import { getCanvasShortcut } from './keyboardShortcuts'
+import { getCanvasShortcut, getNudge } from './keyboardShortcuts'
+import { nudgeSelected } from './moveSession'
 import { useMassUi } from '../../site/massStore'
 
 interface CanvasKeyboardShortcutOptions {
@@ -18,6 +19,13 @@ export function useCanvasKeyboardShortcuts({
     if (disabled) return
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      const nudge = getNudge(event)
+      if (nudge) {
+        const { snapToGrid, gridSize } = useCanvasStore.getState()
+        const step = event.shiftKey ? 1 : snapToGrid && gridSize > 0 ? gridSize : 0.1
+        if (nudgeSelected(nudge.axis, nudge.way * step)) event.preventDefault()
+        return
+      }
       const shortcut = getCanvasShortcut(event)
       if (!shortcut) return
 

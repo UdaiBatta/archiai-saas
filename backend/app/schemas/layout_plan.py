@@ -52,6 +52,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.config.mvp_defaults import WALL_HEIGHT_M
 from app.schemas.requirements import Facing, Vertex, _reject_string_number
 
 Meters = Annotated[float, Field(gt=0, lt=200)]
@@ -213,12 +214,16 @@ class LayoutPlan(BaseModel):
     # The building's outline on the plot (the rest is yard). None = the
     # building fills the plot, as hand-built and polygon plans do.
     footprint: PlanZoneSpan | None = None
+    # Floor to floor, the same for every storey.
+    floor_height_m: float = Field(default=WALL_HEIGHT_M, ge=2.4, le=6)
 
     @model_serializer(mode="wrap")
     def _omit_optional_fields(self, handler):
         payload = handler(self)
         if self.footprint is None:
             payload.pop("footprint", None)
+        if self.floor_height_m == WALL_HEIGHT_M:
+            payload.pop("floor_height_m", None)
         if self.archetype_reasons is None:
             payload.pop("archetype_reasons", None)
         if not self.connections:

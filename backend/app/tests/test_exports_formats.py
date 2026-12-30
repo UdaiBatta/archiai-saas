@@ -21,7 +21,8 @@ from app.schemas.requirements import RequirementsSpec
 from app.services.export import layout_to_dxf, layout_to_glb, layout_to_ifc, layout_to_obj_zip, layout_to_svg
 from app.services.export.model import building_from_plan
 from app.services.export.mesh_export import building_meshes
-from app.services.layout_engine.engine import generate_plan
+from app.services.layout_adapter import layout_plan_to_canvas
+from app.services.layout_engine.engine import generate_plan, rebuild_derived_geometry
 from app.services.layout_engine.search import best_candidate
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -118,6 +119,24 @@ def test_mesh_exports_include_opening_elements():
     meshes = building_meshes(building_from_plan(plan))
     assert all(f"door-{door.id}" in meshes for door in plan.doors)
     assert all(f"window-{window.id}" in meshes for window in plan.windows)
+
+
+def test_a_changed_floor_height_reaches_the_model_and_every_export(tmp_path):
+    plan = PLANS["two_storey"].model_copy(update={"floor_height_m": 3.6})
+    # Kept through save, reload and a rebuild after an edit; the default is left out.
+    assert LayoutPlan.model_validate(plan.model_dump(mode="json")) == plan
+    assert rebuild_derived_geometry(plan, _load("template_two_storey_home")).floor_height_m == 3.6
+    assert "floor_height_m" not in PLANS["two_storey"].model_dump(mode="json")
+
+    canvas = layout_plan_to_canvas(plan)
+    assert canvas["building"]["floorHeight"] == 3.6
+    assert [floor["elevation"] for floor in canvas["floors"]] == [0, 3.6]
+
+    path = tmp_path / "tall.ifc"
+    path.write_bytes(layout_to_ifc(plan))
+    assert sorted(s.Elevation for s in ifcopenshell.open(str(path)).by_type("IfcBuildingStorey")) == [0, 3.6]
+    top = max(mesh.bounds[1][1] for mesh in building_meshes(building_from_plan(plan)).values())
+    assert top == pytest.approx(7.2)
 
 
 def test_svg_is_well_formed_and_escapes_names():

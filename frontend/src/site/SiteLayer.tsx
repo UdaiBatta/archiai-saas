@@ -11,7 +11,7 @@ import { useCanvasStore } from '../store/canvasStore'
 import { MODEL_COLORS } from '../components/canvas/modelView'
 import { EDITOR_PALETTE } from '../components/canvas/editorPalette'
 import { snappedCoord } from '../components/canvas/plan2dGeometry'
-import { HANDLE_PX, usePixelsPerMetre } from '../components/canvas/HandleMark'
+import { HANDLE_PX, keepClick, usePixelsPerMetre } from '../components/canvas/HandleMark'
 import { buildableEnvelope, type Region } from './siteGeometry'
 import { parseSite, type Site, type SitePoint } from './siteTypes'
 import { edgeLabels, frontEdgeIndex, moveCorner, streetDirection, withBoundary } from './siteEdit'
@@ -248,6 +248,7 @@ function CornerGrips({ site, y, orbitRef, onPreview }: { site: Site; y: number; 
             name={`site-corner-${index}`}
             rotation={[-Math.PI / 2, 0, 0]}
             renderOrder={31}
+            onClick={keepClick}
             onPointerDown={down(index)}
             onPointerMove={move}
             onPointerUp={up}
@@ -317,14 +318,20 @@ function DrawTool({ planY, current }: { planY: number; current: Site | null }) {
       event.stopPropagation()
       apply(drawStep(pointsRef.current, { type: 'cancel' }))
     }
+    // Rooms are picked on click, so the click must not reach them either.
+    const onClick = (event: MouseEvent) => {
+      if (event.target === canvas && event.button === 0) event.stopPropagation()
+    }
     canvas.style.cursor = 'crosshair'
     window.addEventListener('pointerdown', onDown, true)
+    window.addEventListener('click', onClick, true)
     window.addEventListener('dblclick', onDouble, true)
     window.addEventListener('pointermove', onMove, true)
     window.addEventListener('keydown', onKey, true)
     return () => {
       canvas.style.cursor = ''
       window.removeEventListener('pointerdown', onDown, true)
+      window.removeEventListener('click', onClick, true)
       window.removeEventListener('dblclick', onDouble, true)
       window.removeEventListener('pointermove', onMove, true)
       window.removeEventListener('keydown', onKey, true)

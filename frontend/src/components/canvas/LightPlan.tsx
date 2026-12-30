@@ -7,7 +7,10 @@ import { useSiteAndMasses } from '../../site/massStore'
 import { AssistantPanel } from './AssistantPanel'
 import { EditorDock } from './EditorDock'
 import { EDITOR_PALETTE } from './editorPalette'
+import { LightMoveGuides, MoveReadout } from './moveLines'
 import { LightDimensions, LightPlanLabel, LightPlanObject, layerOf, svgPoints } from './LightPlanObject'
+import { quarterTurnPlanSize } from '../../utils/quarterTurn'
+import { ALIGN_PX } from './moveSession'
 import type { CameraPreset } from './modelView'
 import { clientPointToPlan, derivePlanBounds, planViewportMetrics, type PlanBounds } from './plan2dGeometry'
 import { usePlacementPoint } from './placementDrag'
@@ -116,7 +119,7 @@ export function LightPlan({ className, readOnly = false, modelStage = false, doc
     return () => svg?.removeEventListener('wheel', onWheel)
   }, [])
 
-  const drag = useLightPlanDrag({ readOnly, toPlan, svg: () => svgRef.current })
+  const drag = useLightPlanDrag({ readOnly, toPlan, tolerance: metres(ALIGN_PX), svg: () => svgRef.current })
   const beginRef = useRef(drag.beginObject)
   beginRef.current = drag.beginObject
   const begin = useCallback((room: Room, event: PointerEvent) => beginRef.current(room, event), [])
@@ -225,20 +228,23 @@ export function LightPlan({ className, readOnly = false, modelStage = false, doc
           <line x1={measurePoints[0].x} y1={measurePoints[0].z} x2={measurePoints[1].x} y2={measurePoints[1].z} stroke={EDITOR_PALETTE.measure} strokeWidth={2} vectorEffect="non-scaling-stroke" />
         )}
         {measurePoints.map((point, i) => <circle key={i} cx={point.x} cy={point.z} r={metres(4)} fill={EDITOR_PALETTE.measure} />)}
+        <LightMoveGuides />
+        {selected && !readOnly && capabilitiesOf(selected).canMove && typeof selected.hostWallId !== 'string' && <LightAxisArrows room={selected} metres={metres} begin={drag.beginAxis} />}
         {ghost && <Ghost {...ghost} />}
       </svg>
+      <MoveReadout />
 
       {plot && (
         <div className="absolute left-3 top-28 z-10 flex gap-1" role="group" aria-label="Plot size">
-          <PlotSizeInput label="W" value={Math.round(plot.w * 10) / 10} readOnly={readOnly} onCommit={(value) => useCanvasStore.getState().setPlotSize(value, plot.d)} />
-          <PlotSizeInput label="D" value={Math.round(plot.d * 10) / 10} readOnly={readOnly} onCommit={(value) => useCanvasStore.getState().setPlotSize(plot.w, value)} />
+          <PlotSizeInput label="W" name="Plot width in metres" value={Math.round(plot.w * 10) / 10} readOnly={readOnly} onCommit={(value) => useCanvasStore.getState().setPlotSize(value, plot.d)} />
+          <PlotSizeInput label="D" name="Plot depth in metres" value={Math.round(plot.d * 10) / 10} readOnly={readOnly} onCommit={(value) => useCanvasStore.getState().setPlotSize(plot.w, value)} />
         </div>
       )}
       {!readOnly && <TopPlanKeyboardLayer rooms={visible} invalidRoomIds={invalidIds} onFocusRoom={setFocusedId} onFocusMass={() => {}} />}
       {dock && (
         <EditorDock className="bottom-12" preset="top" onPreset={onPreset} readOnly={readOnly} modelStage={modelStage} tools={{ assistant: !readOnly && !modelStage && <AssistantPanel /> }} />
       )}
-      <div role="group" aria-label="Zoom" className="absolute bottom-14 right-3 z-20 flex flex-col overflow-hidden rounded-xl border border-ink/10 bg-graphite-800/95 shadow-lg">
+      <div role="group" aria-label="Zoom" className="absolute bottom-28 right-3 z-20 flex flex-col overflow-hidden rounded-xl border border-ink/10 bg-graphite-800/95 shadow-lg">
         <button type="button" aria-label="Zoom in" onClick={() => zoom(1.25)} className={ZOOM_BUTTON}>+</button>
         <button type="button" aria-label="Zoom out" onClick={() => zoom(0.8)} className={ZOOM_BUTTON}>−</button>
         <button type="button" aria-label="Zoom to fit" onClick={() => setView(null)} className={`${ZOOM_BUTTON} border-t border-ink/10 !text-[10px] font-semibold`}>FIT</button>
@@ -282,6 +288,24 @@ function Handles({ room, metres, drag }: { room: Room; metres: (px: number) => n
             <rect key={point.handle.key} data-testid={`light-resize-${point.handle.key}`} x={point.x - s / 2} y={point.z - s / 2} width={s} height={s} {...mark} style={{ cursor: point.cursor }}
               onPointerDown={drag.beginResize(room, point.handle)} />
           ))}
+    </g>
+  )
+}
+
+/** Arrows from the selected object: drag one to move along that axis only (as in 3D). */
+function LightAxisArrows({ room, metres, begin }: { room: Room; metres: (px: number) => number; begin: ReturnType<typeof useLightPlanDrag>['beginAxis'] }) {
+  const world = quarterTurnPlanSize(room.size, room.rotation.y)
+  const edge = { x: world.w / 2, z: world.d / 2 }
+  const from = metres(18), to = metres(58), tip = metres(12), half = metres(5)
+  return (
+    <g transform={`translate(${room.position.x} ${room.position.z})`}>
+      {(['x', 'z'] as const).map((axis) => (
+        <g key={axis} data-testid={`light-axis-${axis}`} transform={axis === 'z' ? `translate(0 ${edge.z}) rotate(90)` : `translate(${edge.x} 0)`} style={{ cursor: axis === 'x' ? 'ew-resize' : 'ns-resize' }} onPointerDown={begin(room, axis)}>
+          <rect x={from} y={-metres(9)} width={to + tip - from} height={metres(18)} fill="transparent" />
+          <line x1={from} x2={to} y1={0} y2={0} stroke={axis === 'x' ? EDITOR_PALETTE.axisX : EDITOR_PALETTE.axisZ} strokeWidth={2.5} vectorEffect="non-scaling-stroke" />
+          <polygon points={`${to},${-half} ${to + tip},0 ${to},${half}`} fill={axis === 'x' ? EDITOR_PALETTE.axisX : EDITOR_PALETTE.axisZ} />
+        </g>
+      ))}
     </g>
   )
 }

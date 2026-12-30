@@ -8,7 +8,6 @@ to consume their established schema while canonical artifacts remain intact.
 
 from math import hypot
 
-from app.config.mvp_defaults import WALL_HEIGHT_M
 from app.schemas.layout_plan import Door, LayoutPlan, PlanRoom, Wall, Window
 from app.services.export.model import WINDOW_HEAD_M, WINDOW_SILL_M, storey_name
 from app.services.parser.vastu import is_vastu_requested
@@ -65,7 +64,7 @@ def _bounded_center(origin: float, span: float, plot_span: float) -> float:
     return min(plot_span - half, max(half, origin + half))
 
 
-def _box_size(room: PlanRoom) -> dict[str, float]:
+def _box_size(room: PlanRoom, storey: float) -> dict[str, float]:
     """Canvas boxes carry their LOCAL size and are rendered rotated; canonical
     ``w``/``h`` are the room's WORLD bounds. A quarter turn therefore swaps
     them, exactly as the frontend adapter (``mvpLayoutAdapter.ts``) does — a
@@ -75,12 +74,12 @@ def _box_size(room: PlanRoom) -> dict[str, float]:
     swapped = room.rotation in (90, 270)
     return {
         "w": room.h if swapped else room.w,
-        "h": WALL_HEIGHT_M,
+        "h": storey,
         "d": room.w if swapped else room.h,
     }
 
 
-def _wall_object(wall: Wall, index: int) -> dict:
+def _wall_object(wall: Wall, index: int, storey: float) -> dict:
     horizontal = abs(wall.x2 - wall.x1) >= abs(wall.y2 - wall.y1)
     length = hypot(wall.x2 - wall.x1, wall.y2 - wall.y1)
     return {
@@ -92,12 +91,12 @@ def _wall_object(wall: Wall, index: int) -> dict:
         "floorLevel": wall.floor,
         "position": {
             "x": round((wall.x1 + wall.x2) / 2, 3),
-            "y": wall.floor * WALL_HEIGHT_M + WALL_HEIGHT_M / 2,
+            "y": wall.floor * storey + storey / 2,
             "z": round((wall.y1 + wall.y2) / 2, 3),
         },
         "size": {
             "w": round(length if horizontal else wall.thickness, 3),
-            "h": WALL_HEIGHT_M,
+            "h": storey,
             "d": round(wall.thickness if horizontal else length, 3),
         },
         "rotation": _rotation(),
@@ -126,7 +125,7 @@ def room_edges(plan: LayoutPlan) -> list[dict]:
     return [{"rooms": list(pair), "kind": kind} for pair, kind in by_pair.items()]
 
 
-def _door_object(door: Door, wall: Wall, index: int) -> dict:
+def _door_object(door: Door, wall: Wall, index: int, storey: float) -> dict:
     dx = wall.x2 - wall.x1
     dy = wall.y2 - wall.y1
     length = hypot(dx, dy)
@@ -145,7 +144,7 @@ def _door_object(door: Door, wall: Wall, index: int) -> dict:
         "hostWallId": wall.id,
         "position": {
             "x": round(wall.x1 + unit_x * at, 3),
-            "y": door.floor * WALL_HEIGHT_M + 1.05,
+            "y": door.floor * storey + 1.05,
             "z": round(wall.y1 + unit_y * at, 3),
         },
         "size": {
@@ -158,7 +157,7 @@ def _door_object(door: Door, wall: Wall, index: int) -> dict:
     }
 
 
-def _window_object(window: Window, wall: Wall, index: int) -> dict:
+def _window_object(window: Window, wall: Wall, index: int, storey: float) -> dict:
     """Twin of ``windowObject`` in the frontend adapter."""
     dx = wall.x2 - wall.x1
     dy = wall.y2 - wall.y1
@@ -177,7 +176,7 @@ def _window_object(window: Window, wall: Wall, index: int) -> dict:
         "hostWallId": wall.id,
         "position": {
             "x": round(wall.x1 + (dx / length if length else 0.0) * at, 3),
-            "y": window.floor * WALL_HEIGHT_M + WINDOW_SILL_M + height / 2,
+            "y": window.floor * storey + WINDOW_SILL_M + height / 2,
             "z": round(wall.y1 + (dy / length if length else 0.0) * at, 3),
         },
         "size": {
@@ -214,6 +213,7 @@ def layout_plan_to_canvas(
 ) -> dict:
     """Convert a canonical plan to byte-stable legacy canvas JSON."""
 
+    storey = plan.floor_height_m
     room_objects = [
         {
             "id": room.id,
@@ -226,10 +226,10 @@ def layout_plan_to_canvas(
             "floorLevel": room.floor,
             "position": {
                 "x": _bounded_center(room.x, room.w, plan.plot.width_m),
-                "y": room.floor * WALL_HEIGHT_M + WALL_HEIGHT_M / 2,
+                "y": room.floor * storey + storey / 2,
                 "z": _bounded_center(room.y, room.h, plan.plot.depth_m),
             },
-            "size": _box_size(room),
+            "size": _box_size(room, storey),
             "rotation": _rotation(room.rotation),
             "color": _room_color(room.type),
             **({"zoneId": room.zone_id} if room.zone_id is not None else {}),
@@ -238,18 +238,18 @@ def layout_plan_to_canvas(
         for room in plan.rooms
     ]
     wall_objects = [
-        _wall_object(wall, index)
+        _wall_object(wall, index, storey)
         for index, wall in enumerate(plan.walls, start=1)
         if wall.kind != "open"  # open-plan edge: no physical wall
     ]
     walls_by_id = {wall.id: wall for wall in plan.walls}
     door_objects = [
-        _door_object(door, walls_by_id[door.wall_ref], index)
+        _door_object(door, walls_by_id[door.wall_ref], index, storey)
         for index, door in enumerate(plan.doors, start=1)
         if door.wall_ref in walls_by_id
     ]
     window_objects = [
-        _window_object(window, walls_by_id[window.wall_ref], index)
+        _window_object(window, walls_by_id[window.wall_ref], index, storey)
         for index, window in enumerate(plan.windows, start=1)
         if window.wall_ref in walls_by_id
     ]
@@ -301,7 +301,7 @@ def layout_plan_to_canvas(
         "version": "1.0",
         "metadata": metadata,
         "building": {
-            "floorHeight": WALL_HEIGHT_M,
+            "floorHeight": storey,
             "footprint": footprint,
         },
         "floors": [
@@ -313,7 +313,7 @@ def layout_plan_to_canvas(
                     else ("First Floor" if floor == 1 else storey_name(floor))
                 ),
                 "level": floor,
-                "elevation": floor * WALL_HEIGHT_M,
+                "elevation": floor * storey,
                 "footprint": footprint,
                 "rooms": [
                     item for item in objects

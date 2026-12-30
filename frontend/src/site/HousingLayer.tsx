@@ -3,6 +3,7 @@ import { Html } from '@react-three/drei'
 import type { ThreeEvent } from '@react-three/fiber'
 import { useCanvasStore } from '../store/canvasStore'
 import { usePixelsPerMetre } from '../components/canvas/HandleMark'
+import { isClick } from '../store/interactionModel'
 import type { MassHousing } from './housingTypes'
 import { buildHousingModel, disposeHousingModel } from './housingGeometry'
 import { useHousing, useHousingUi, useMassUi, useSiteAndMasses } from './massStore'
@@ -33,8 +34,9 @@ function HousedMass({ mass, housing, topView }: { mass: Mass; housing: MassHousi
   )
   useEffect(() => () => disposeHousingModel(model), [model])
 
-  const pick = (owners: string[]) => (event: ThreeEvent<PointerEvent>) => {
-    if (event.button !== 0 || event.faceIndex == null) return
+  const pick = (owners: string[]) => (event: ThreeEvent<MouseEvent>) => {
+    // While measuring, the ground under it takes the point.
+    if (!isClick(event) || useCanvasStore.getState().measureMode || event.faceIndex == null) return
     const id = owners[event.faceIndex]
     event.stopPropagation()
     useMassUi.getState().select(mass.id)
@@ -45,12 +47,12 @@ function HousedMass({ mass, housing, topView }: { mass: Mass; housing: MassHousi
   return (
     <group name={`housing-${mass.id}`}>
       {model.solid && (
-        <mesh geometry={model.solid} castShadow={!topView} receiveShadow onPointerDown={pick(model.solidOwners)}>
+        <mesh geometry={model.solid} castShadow={!topView} receiveShadow onClick={pick(model.solidOwners)}>
           <meshStandardMaterial vertexColors roughness={0.92} metalness={0} />
         </mesh>
       )}
       {model.units && (
-        <mesh geometry={model.units} onPointerDown={pick(model.unitOwners)}>
+        <mesh geometry={model.units} onClick={pick(model.unitOwners)}>
           <meshStandardMaterial vertexColors transparent opacity={0.72} depthWrite={false} roughness={0.9} metalness={0} />
         </mesh>
       )}

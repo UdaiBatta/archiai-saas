@@ -31,6 +31,9 @@ export function useHandleMetres() {
   return (px: number) => (ortho ? px / pxPerMetre : px * 0.035)
 }
 
+/** A click on a grip is the grip's: it must not select what lies behind it. */
+export const keepClick = (event: ThreeEvent<MouseEvent>) => event.stopPropagation()
+
 interface HandleMarkProps {
   name: string
   position: [number, number, number]
@@ -52,7 +55,7 @@ export function HandleMark({ name, position, size, round, faint, ...events }: Ha
   const shape = (s: number) => (round ? <circleGeometry args={[s / 2, 24]} /> : <planeGeometry args={[s, s]} />)
   return (
     <group position={position}>
-      <mesh name={name} rotation={[-Math.PI / 2, 0, 0]} renderOrder={31} {...events}>
+      <mesh name={name} rotation={[-Math.PI / 2, 0, 0]} renderOrder={31} onClick={keepClick} {...events}>
         {shape(size)}
         <meshBasicMaterial color={EDITOR_PALETTE.selection} transparent opacity={faint ? 0.6 : 1} depthTest={false} />
       </mesh>

@@ -26,3 +26,17 @@ export function getCanvasShortcut(event: KeyboardEvent): CanvasShortcut | null {
 
   return null
 }
+
+const ARROWS: Record<string, { axis: 'x' | 'z'; way: 1 | -1 }> = {
+  ArrowLeft: { axis: 'x', way: -1 },
+  ArrowRight: { axis: 'x', way: 1 },
+  ArrowUp: { axis: 'z', way: -1 },
+  ArrowDown: { axis: 'z', way: 1 },
+}
+
+/** Arrow keys move the selection, unless a control that uses them has the focus. */
+export function getNudge(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || isEditableTarget(event.target)) return null
+  if ((event.target as Element | null)?.closest?.('[role=toolbar],[role=radiogroup],[role=menu],[role=menubar],[role=dialog],[role=listbox],[role=tablist]')) return null
+  return ARROWS[event.key] ?? null
+}

@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { Canvas, useThree } from '@react-three/fiber'
 import { AdaptiveDpr, PerformanceMonitor } from '@react-three/drei'
 import { EffectComposer, N8AO, ToneMapping } from '@react-three/postprocessing'
 import { ToneMappingMode } from 'postprocessing'
@@ -25,6 +25,13 @@ import { BLOCK_COLORS, DEFAULT_LAYOUT_PRESET, MODEL_COLORS, PERSPECTIVE_FOV, flo
 import { blocksActive, useViewStyle } from './viewStyleStore'
 import { ExplodedRooms } from './ExplodedRooms'
 import { useViewTransition } from './viewTransition'
+import { LevelLines } from './LevelLines'
+import { MoveGuides } from './MoveGuides'
+import { MoveReadout } from './moveLines'
+import { ViewCube } from './ViewCube'
+import { useViewSide, ViewLink, type ViewLinkApi } from './ViewLink'
+import { FACE_ANGLES, type CubeFace } from './viewDirection'
+import { parseOrientation } from './orientationModel'
 import { useSunAnalysis, useSunResultStale } from '../../analysis/sunAnalysis'
 import { DOCK_CARD, EditorDock } from './EditorDock'
 import { SavedViewsPanel, ViewCamera, type ViewCameraApi } from './SavedViewsPanel'
@@ -174,9 +181,28 @@ export function Canvas3D({ className, readOnly = false, modelStage = false, init
     if (value === preset) setFrameNonce((n) => n + 1)
     else applyPreset(value)
   }
+  const orientationMeta = useCanvasStore((s) => s.layoutMetadata.orientation)
+  const orientation = useMemo(() => parseOrientation({ orientation: orientationMeta }), [orientationMeta])
+  const cubeRef = useRef<HTMLDivElement>(null)
+  const viewLink = useRef<ViewLinkApi>(null)
+  // A side asked for from the flat plan: 3D opens first, then turns to it.
+  const [pendingFace, setPendingFace] = useState<CubeFace | null>(null)
+  const faceSide = (face: CubeFace) => {
+    if (face === 'above' && !modelStage) return choosePreset('top')
+    if (!topView) return viewLink.current?.look(FACE_ANGLES[face])
+    applyPreset('axo')
+    setPendingFace(face)
+  }
+  useEffect(() => {
+    if (!pendingFace || topView || flying) return
+    viewLink.current?.look(FACE_ANGLES[pendingFace])
+    setPendingFace(null)
+  }, [pendingFace, topView, flying])
+  // An elevation shows the whole building, the other storeys faintly.
+  const sideView = useViewSide((s) => s.side !== null)
   const roomDisplay = (room: (typeof rooms)[number]) =>
     shouldRenderCanvasObject(room, viewMode)
-      ? floorDisplay(room.floorLevel ?? 0, planLevel, studio && ghostFloors)
+      ? floorDisplay(room.floorLevel ?? 0, planLevel, studio && (ghostFloors || sideView))
       : 'hidden'
   const visibleRooms = rooms.filter((room) => roomDisplay(room) === 'active')
   // Walls, floors and windows draw as one merged model (3 draw calls). The
@@ -268,6 +294,7 @@ export function Canvas3D({ className, readOnly = false, modelStage = false, init
       >
         <Scene orbitRef={orbitRef} readOnly={readOnly} viewMode={viewMode} modelStage={modelStage} sunHour={sunHour} preset={preset} site={studio} level={planLevel} frameNonce={frameNonce} focus={focus} blocks={blocks} />
         <FlatColours on={blocks} />
+        {studio && <ViewLink apiRef={viewLink} cubeRef={cubeRef} enabled={!topView && !flying} />}
         {studio && (
           <ViewCamera
             apiRef={viewCameraRef}
@@ -295,7 +322,7 @@ export function Canvas3D({ className, readOnly = false, modelStage = false, init
           ))}
         </group>
         {exploding && transitionAt !== null && <ExplodedRooms rooms={visibleRooms} startedAt={transitionAt} />}
-        {!modelStage && !flying && <NeighbourHighlights readOnly={readOnly} planY={topView ? (planFloor?.elevation ?? 0) + floorHeight + 0.35 : undefined} />}
+        {!modelStage && !flying && !sideView && <NeighbourHighlights readOnly={readOnly} planY={topView ? (planFloor?.elevation ?? 0) + floorHeight + 0.35 : undefined} />}
         {topView && !flying && (
           <TopPlanOverlay
             orbitRef={orbitRef}
@@ -310,6 +337,8 @@ export function Canvas3D({ className, readOnly = false, modelStage = false, init
         )}
         {!readOnly && !flying && <PlacementGhost />}
         {!readOnly && !flying && <WallLineHighlight />}
+        {studio && !flying && <LevelLines orbitRef={orbitRef} readOnly={readOnly} />}
+        <MoveGuides y={topView ? (planFloor?.elevation ?? 0) + floorHeight + 0.45 : undefined} />
         {comments && !flying && <CommentLayer />}
         {studio && <SunHoursLayer />}
         {studio && <ContextLayer />}
@@ -324,10 +353,6 @@ export function Canvas3D({ className, readOnly = false, modelStage = false, init
             and AO under an orthographic camera was costly enough to slow the
             whole window. Top also drops sun shadows (see Scene). */}
         {!aoOn && <RendererAutoClear />}
-        {/* The view cube (Scene, Persp/Axo) renders at priority 2, which stops
-            R3F's own render; in Persp the AO composer draws the scene, so
-            without it (Axo) something must, or the canvas stays blank. */}
-        {studio && !aoOn && !topView && <MainScenePass />}
         {aoOn && (
           <EffectComposer multisampling={4}>
             <N8AO ref={aoRef as never} aoRadius={1.2} distanceFalloff={0.6} intensity={2.4} quality="medium" halfRes color="#1f1d1a" />
@@ -341,6 +366,17 @@ export function Canvas3D({ className, readOnly = false, modelStage = false, init
         {SHOW_PERF && <PerfReadout />}
       </Canvas>
       {studio && <ContextCredit />}
+      <MoveReadout />
+      {studio && (
+        <ViewCube
+          cubeRef={cubeRef}
+          orientation={orientation}
+          onFace={faceSide}
+          onTurn={(step) => (topView ? faceSide('bottom') : viewLink.current?.turn(step))}
+          onOrbit={(theta, phi) => { if (!topView) viewLink.current?.orbitBy(theta, phi) }}
+          onHome={() => choosePreset(preset)}
+        />
+      )}
       {topView && !readOnly && (
         <TopPlanKeyboardLayer rooms={visibleRooms} invalidRoomIds={invalidRoomIds} onFocusRoom={setFocusedRoomId} onFocusMass={setFocusedMassId} />
       )}
@@ -411,7 +447,7 @@ export function Canvas3D({ className, readOnly = false, modelStage = false, init
         </div>
       )}
       {studio && preset !== 'perspective' && (
-        <div role="group" aria-label="Zoom" className="absolute bottom-14 right-3 z-20 flex flex-col overflow-hidden rounded-xl border border-ink/10 bg-graphite-800/95 shadow-lg backdrop-blur">
+        <div role="group" aria-label="Zoom" className="absolute bottom-28 right-3 z-20 flex flex-col overflow-hidden rounded-xl border border-ink/10 bg-graphite-800/95 shadow-lg backdrop-blur">
           {([['in', '+', 'Zoom in'], ['out', '−', 'Zoom out']] as const).map(([dir, glyph, label]) => (
             <button key={dir} type="button" aria-label={label} title={label} onClick={() => window.dispatchEvent(new CustomEvent(ZOOM_EVENT, { detail: dir }))} className="h-8 w-8 text-base leading-none text-muted transition-colors hover:bg-ink/10 hover:text-ink focus-visible:bg-ink/10 focus-visible:outline-none">
               {glyph}
@@ -462,16 +498,6 @@ function FlatColours({ on }: { on: boolean }) {
       invalidate()
     }
   }, [on, gl, invalidate])
-  return null
-}
-
-/** Draws the scene when a higher-priority frame callback (the view cube) has
- * taken over rendering and no composer is there to draw it. */
-function MainScenePass() {
-  useFrame(({ gl, scene, camera }) => {
-    gl.autoClear = true
-    gl.render(scene, camera)
-  }, 1)
   return null
 }
 

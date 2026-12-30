@@ -172,6 +172,7 @@ export function useMvpQualityValidation({
         (facing ?? 'east') as Facing,
         connections,
         building,
+        useCanvasStore.getState().floorHeight,
       )
       void validateAndSyncMvpLayout(plan, { requirements, includeVastu })
         .then(({ layout, quality }) => {
@@ -185,7 +186,11 @@ export function useMvpQualityValidation({
               !== fingerprint
             ) return state
 
-            const rooms = replaceDerivedCanvasObjects(state.rooms, layout)
+            const rooms = replaceDerivedCanvasObjects(state.rooms, {
+              ...layout,
+              // It may have changed while the server was checking.
+              floor_height_m: state.floorHeight,
+            })
             // The server drops connections whose rooms no longer touch.
             const syncedConnections = layout.connections ?? []
             // The wall/door replacement changes the fingerprint. Advance the

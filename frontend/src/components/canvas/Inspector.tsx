@@ -13,6 +13,9 @@ interface InspectorPropertiesProps {
 const FIELD_CLASS =
   'w-full rounded-md border border-ink/10 bg-[#1d1e1f] px-2 py-1.5 font-mono text-[11px] tabular-nums text-ink focus:border-accent-bright/70 focus:outline-none disabled:cursor-not-allowed disabled:bg-ink/5'
 
+/** Fields show whole millimetres, not 3.7490000000000001. */
+const toMillimetre = (value: number) => Number(value.toFixed(3))
+
 const LABEL_CLASS = 'text-[9px] font-medium uppercase tracking-wide text-muted-light'
 
 /**
@@ -89,7 +92,7 @@ export function InspectorProperties({ room }: InspectorPropertiesProps) {
               step="0.1"
               aria-label="Width"
               className={FIELD_CLASS}
-              value={room.size.w}
+              value={toMillimetre(room.size.w)}
               disabled={!definition.canResize}
               onChange={(event) => updateSize('w', event.target.value)}
             />
@@ -102,7 +105,7 @@ export function InspectorProperties({ room }: InspectorPropertiesProps) {
               step="0.1"
               aria-label="Depth"
               className={FIELD_CLASS}
-              value={room.size.d}
+              value={toMillimetre(room.size.d)}
               disabled={!definition.canResize}
               onChange={(event) => updateSize('d', event.target.value)}
             />
@@ -208,7 +211,7 @@ export function InspectorProperties({ room }: InspectorPropertiesProps) {
                     step="0.1"
                     aria-label={`Position ${axis.toUpperCase()}`}
                     className={FIELD_CLASS}
-                    value={room.position[axis]}
+                    value={toMillimetre(room.position[axis])}
                     disabled={!definition.canMove}
                     onChange={(event) => {
                       const next = Number(event.target.value)
@@ -230,7 +233,7 @@ export function InspectorProperties({ room }: InspectorPropertiesProps) {
               step="0.1"
               aria-label="Height"
               className={FIELD_CLASS}
-              value={room.size.h}
+              value={toMillimetre(room.size.h)}
               disabled={!definition.canResize}
               onChange={(event) => updateSize('h', event.target.value)}
             />

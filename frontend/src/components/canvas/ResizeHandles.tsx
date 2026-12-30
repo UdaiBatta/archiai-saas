@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { ThreeEvent } from '@react-three/fiber'
 import type { RefObject } from 'react'
-import * as THREE from 'three'
 import {
   type CanvasHistorySnapshot,
   type Room,
@@ -16,6 +15,7 @@ import {
   type CornerResizeHandle,
 } from './resizeHandleGeometry'
 import { HANDLE_PX, HandleMark, useHandleMetres } from './HandleMark'
+import { dragPlane, type DragPlane } from './dragPlane'
 
 interface OrbitHandle {
   enabled: boolean
@@ -32,7 +32,8 @@ interface ActiveResize {
   handle: CornerResizeHandle
   startRoom: Room
   historySnapshot: CanvasHistorySnapshot
-  plane: THREE.Plane
+  corner: { x: number; z: number }
+  drag: DragPlane
 }
 
 function cloneRoomForResize(room: Room): Room {
@@ -92,16 +93,16 @@ export function ResizeHandles({
       if (!isPrimaryPointerButton(event.button)) return
       event.stopPropagation()
 
-      const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -room.position.y)
-      const hit = new THREE.Vector3()
-      if (!event.ray.intersectPlane(plane, hit)) return
+      const drag = dragPlane(event, event.point)
+      if (!drag) return
 
       activeResizeRef.current = {
         pointerId: event.pointerId,
         handle,
         startRoom: cloneRoomForResize(room),
         historySnapshot: useCanvasStore.getState().createHistorySnapshot(),
-        plane,
+        corner: cornerHandlePosition(room, handle),
+        drag,
       }
       if (orbitRef.current) orbitRef.current.enabled = false
       setInteractionMode('resize')
@@ -117,14 +118,14 @@ export function ResizeHandles({
     if (!active || active.pointerId !== event.pointerId) return
     event.stopPropagation()
 
-    const hit = new THREE.Vector3()
-    if (!event.ray.intersectPlane(active.plane, hit)) return
+    const by = active.drag.moved(event)
+    if (!by) return
 
     const state = useCanvasStore.getState()
     const { size, position } = resizeRoomFromWorldCorner({
       room: active.startRoom,
       handle: active.handle,
-      point: { x: hit.x, z: hit.z },
+      point: { x: active.corner.x + by.x, z: active.corner.z + by.z },
       snapToGrid: state.snapToGrid,
       gridSize: state.gridSize,
       footprint,

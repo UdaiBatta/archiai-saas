@@ -39,9 +39,10 @@ const nearest = (edges: number[], targets: number[]): number => {
 /**
  * Snap a moved or resized room's edges onto its neighbours' edges on the same
  * floor. A move shifts the whole room; a resize moves only the edges that
- * changed, so the opposite side stays put.
+ * changed, so the opposite side stays put. `axes` limits it to the axes that
+ * may still move (a locked axis or a typed distance stays exact).
  */
-export function snapToNeighbours<T extends Box>(next: T, previous: Box, others: Box[]): T {
+export function snapToNeighbours<T extends Box>(next: T, previous: Box, others: Box[], axes: readonly ('x' | 'z')[] = ['x', 'z']): T {
   const now = spans(next)
   const near = (a: Span, b: Span) => a[0] < b[1] + EDGE_SNAP && b[0] < a[1] + EDGE_SNAP
   const targets = { x: [] as number[], z: [] as number[] }
@@ -55,7 +56,7 @@ export function snapToNeighbours<T extends Box>(next: T, previous: Box, others: 
   const before = spans(previous)
   const resized = next.size.w !== previous.size.w || next.size.d !== previous.size.d
   const out = { x: [...now.x] as Span, z: [...now.z] as Span }
-  for (const axis of ['x', 'z'] as const) {
+  for (const axis of axes) {
     if (!resized) {
       const shift = nearest(now[axis], targets[axis])
       out[axis] = [now[axis][0] + shift, now[axis][1] + shift]

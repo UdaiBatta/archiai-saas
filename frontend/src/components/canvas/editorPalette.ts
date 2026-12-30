@@ -28,6 +28,12 @@ export const EDITOR_PALETTE = {
   chrome: '#1C1D1E',
   card: '#232425',
   measure: '#C9A96E',
+  // Plan axes, as in other 3D tools: across, along and up.
+  axisX: '#F0524F',
+  axisZ: '#4C8DFF',
+  axisY: '#3FB56B',
+  /** Lines a moved room shares with others. */
+  guide: '#FF4FA3',
   // Access graph: how two rooms meet.
   edgeDoor: '#BDBDC0',
   edgeOpen: '#FF7A45',

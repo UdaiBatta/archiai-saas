@@ -5,8 +5,9 @@ import * as THREE from 'three'
 import { type CanvasHistorySnapshot, useCanvasStore } from '../../store/canvasStore'
 import { isPrimaryPointerButton } from '../../store/interactionModel'
 import { EDITOR_PALETTE } from './editorPalette'
-import { HANDLE_PX, useHandleMetres } from './HandleMark'
+import { HANDLE_PX, keepClick, useHandleMetres } from './HandleMark'
 import { PlotSizeInput } from './PlotSizeInput'
+import { useViewSide } from './ViewLink'
 import { useViewTransition } from './viewTransition'
 
 type Axis = 'w' | 'd' | 'both'
@@ -33,6 +34,8 @@ export function PlotBoundary({ orbitRef, readOnly = false }: { orbitRef: RefObje
   const metres = useHandleMetres()
   // Labels and grips step aside while the view swings between 3D and Top.
   const flying = useViewTransition((s) => s.startedAt !== null)
+  // Edge on, the plot cannot be sized; the levels take its place.
+  const edgeOn = useViewSide((s) => s.side !== null)
   const dragRef = useRef<PlotDrag | null>(null)
   // The drag previews locally and commits once, so the camera and the
   // server check do not chase every pointer move.
@@ -84,6 +87,7 @@ export function PlotBoundary({ orbitRef, readOnly = false }: { orbitRef: RefObje
       name={`plot-handle-${axis}`}
       position={position}
       renderOrder={19}
+      onClick={keepClick}
       onPointerDown={begin(axis)}
       onPointerMove={move}
       onPointerUp={finish}
@@ -105,20 +109,20 @@ export function PlotBoundary({ orbitRef, readOnly = false }: { orbitRef: RefObje
         gapSize={0.3}
         raycast={() => null}
       />
-      {!readOnly && !flying && (
+      {!readOnly && !flying && !edgeOn && (
         <>
           {handle('w', [x + w, Y + 0.05, z + d / 2], [size * 0.45, 0.06, size * 1.6])}
           {handle('d', [x + w / 2, Y + 0.05, z + d], [size * 1.6, 0.06, size * 0.45])}
           {handle('both', [x + w, Y + 0.05, z + d], [size, 0.06, size])}
         </>
       )}
-      {!flying && (
+      {!flying && !edgeOn && (
         <>
           <Html position={[x + w / 2, Y, z + d + labelOffset]} center zIndexRange={[2, 0]}>
-            <PlotSizeInput label="W" value={round(w)} readOnly={readOnly} onCommit={(value) => setPlotSize(value, footprint.d)} />
+            <PlotSizeInput label="W" name="Plot width in metres" value={round(w)} readOnly={readOnly} onCommit={(value) => setPlotSize(value, footprint.d)} />
           </Html>
           <Html position={[x - labelOffset, Y, z + d / 2]} center zIndexRange={[2, 0]}>
-            <PlotSizeInput label="D" value={round(d)} readOnly={readOnly} onCommit={(value) => setPlotSize(footprint.w, value)} />
+            <PlotSizeInput label="D" name="Plot depth in metres" value={round(d)} readOnly={readOnly} onCommit={(value) => setPlotSize(footprint.w, value)} />
           </Html>
         </>
       )}

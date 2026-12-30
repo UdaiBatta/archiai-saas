@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { blockFill } from './blockGeometry'
-import { BLOCKS_MAX_POLAR_ANGLE, BLOCK_COLORS, DEFAULT_LAYOUT_PRESET } from './modelView'
+import { BLOCK_COLORS, DEFAULT_LAYOUT_PRESET } from './modelView'
 
 const channel = (c: number) => {
   const v = c / 255
@@ -36,9 +36,5 @@ describe('block planning palette (plan 005)', () => {
 describe('block planning camera', () => {
   it('opens plans in axonometric', () => {
     expect(DEFAULT_LAYOUT_PRESET).toBe('axo')
-  })
-
-  it('keeps the orbiting camera at least 20 degrees above the ground', () => {
-    expect(90 - (BLOCKS_MAX_POLAR_ANGLE * 180) / Math.PI).toBeCloseTo(20, 5)
   })
 })

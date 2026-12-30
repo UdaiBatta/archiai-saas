@@ -26,7 +26,6 @@ import ifcopenshell.api.unit
 import numpy as np
 from ifcopenshell.util.shape_builder import ShapeBuilder
 
-from app.config.mvp_defaults import WALL_HEIGHT_M
 from app.schemas.layout_plan import LayoutPlan
 from app.services.export.model import SLAB_THICKNESS_M, Building, WallGeom, building_from_plan, storey_name
 
@@ -86,7 +85,7 @@ def layout_to_ifc(plan: LayoutPlan, title: str | None = None) -> bytes:
         half = wall.thickness / 2
         ifc_wall = api.root.create_entity(f, ifc_class="IfcWall", name="Exterior wall" if wall.exterior else "Interior wall")
         rep = api.geometry.add_wall_representation(
-            f, context=body, length=wall.length, height=WALL_HEIGHT_M, thickness=wall.thickness
+            f, context=body, length=wall.length, height=building.floor_height, thickness=wall.thickness
         )
         api.geometry.assign_representation(f, product=ifc_wall, representation=rep)
         # The profile runs 0..thickness across; shift by half so the wall is
@@ -135,12 +134,12 @@ def layout_to_ifc(plan: LayoutPlan, title: str | None = None) -> bytes:
         space = api.root.create_entity(f, ifc_class="IfcSpace", name=room.label)
         space.LongName = room.type.replace("_", " ")
         profile = builder.profile(builder.polyline(points, closed=True))
-        space_rep = builder.get_representation(body, [builder.extrude(profile, magnitude=WALL_HEIGHT_M)])
+        space_rep = builder.get_representation(body, [builder.extrude(profile, magnitude=building.floor_height)])
         api.geometry.assign_representation(f, product=space, representation=space_rep)
         api.geometry.edit_object_placement(f, product=space, matrix=_matrix((0.0, 0.0, z)))
         api.aggregate.assign_object(f, relating_object=storey, products=[space])
         qto = api.pset.add_qto(f, product=space, name="Qto_SpaceBaseQuantities")
-        api.pset.edit_qto(f, qto=qto, properties={"NetFloorArea": round(room.area, 3), "Height": WALL_HEIGHT_M})
+        api.pset.edit_qto(f, qto=qto, properties={"NetFloorArea": round(room.area, 3), "Height": building.floor_height})
 
         slab = api.root.create_entity(f, ifc_class="IfcSlab", name=f"Floor - {room.label}", predefined_type="FLOOR")
         slab_profile = builder.profile(builder.polyline(points, closed=True))
