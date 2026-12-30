@@ -277,3 +277,24 @@ async def test_named_save_replaces_the_older_autosave(client: AsyncClient):
     assert saved.status_code == 200
     # Reopening must land on the named save, not on the autosave before it.
     assert (await client.get(f"{url}/draft", headers=headers)).status_code == 404
+
+
+async def test_custom_room_shape_and_object_marks_survive_reopening(client: AsyncClient):
+    token = await _register_and_token(client, "keep-shape@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+    layout = await _create_design(client, token, "keep-shape")
+    outline = [{"x": x, "z": z} for x, z in ((0, 0), (4, 0), (4, 2), (2, 2), (2, 4), (0, 4))]
+    kept = {"polygonVertices": outline, "derived": "engine", "hostRoomId": "r1"}
+    layout["rooms"][0].update(kept)
+    layout["floors"][0]["rooms"][0].update(kept)
+    saved = await client.put(f"/api/design/{layout['designId']}", json={"layout": layout}, headers=headers)
+
+    latest = await client.get(f"/api/design/project/{await _only_project(client, headers)}/latest", headers=headers)
+    version = await client.get(f"/api/design/version/{saved.json()['designVersionId']}", headers=headers)
+    for response in (saved, latest, version):
+        room = response.json()["floors"][0]["rooms"][0]
+        assert {key: room.get(key) for key in kept} == kept
+
+
+async def _only_project(client: AsyncClient, headers: dict) -> str:
+    return (await client.get("/api/projects", headers=headers)).json()[0]["id"]
