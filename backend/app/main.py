@@ -1,12 +1,16 @@
+from pathlib import Path
+
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config.settings import settings
 from app.database.connection import get_db
+from app.site_files import SiteFiles
 from app.services.design_service import RevisionConflict
 from app.services.llm_client import llm_reachable
 from app.api.auth.router import router as auth_router
@@ -68,6 +72,9 @@ async def security_headers(request: Request, call_next):
             response.headers.setdefault(header, value)
     return response
 
+
+# Plans and the site's scripts shrink to about a third, for slow connections.
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 app.add_middleware(
     CORSMiddleware,
@@ -177,3 +184,9 @@ async def health(db: AsyncSession = Depends(get_db)):
         "db": db_status,
         "llm": llm_status,
     }
+
+
+# Last, so every API route above wins. Absent in development, where Vite serves it.
+SITE_DIR = Path(__file__).resolve().parent.parent / "site"
+if SITE_DIR.is_dir():
+    app.mount("/", SiteFiles(SITE_DIR))

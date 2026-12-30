@@ -74,6 +74,26 @@ jobs:
       - name: Build frontend
         run: npm run build
 
+  image:
+    name: Production image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build
+        run: docker build -t archiai .
+
+      - name: Check the compose file
+        run: docker compose -f docker-compose.prod.yml config --quiet
+        env:
+          # Placeholders so the file resolves; not secrets.
+          DOMAIN: example.com
+          SECRET_KEY: ci-only
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+
   e2e:
     name: End-to-end (Playwright)
     runs-on: ubuntu-latest

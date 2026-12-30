@@ -1,7 +1,8 @@
 import socket
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings
+from sqlalchemy.engine import make_url
 
 # Placeholder/obviously-weak secrets that must never run in production.
 _WEAK_SECRET_KEYS = {
@@ -83,6 +84,18 @@ class Settings(BaseSettings):
     @property
     def allowed_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.ALLOWED_ORIGINS.split(",") if origin.strip()]
+
+    @field_validator("DATABASE_URL")
+    @classmethod
+    def accept_hosted_postgres_url(cls, value: str) -> str:
+        """Hosting services hand out postgres://…?sslmode=require, which the
+        async driver does not understand; say the same thing in its words."""
+        if not value.startswith(("postgres://", "postgresql://")):
+            return value
+        url = make_url(value.replace("postgres://", "postgresql://", 1)).set(drivername="postgresql+asyncpg")
+        if "sslmode" in url.query:
+            url = url.update_query_dict({"ssl": url.query["sslmode"]})
+        return url.difference_update_query(["sslmode", "channel_binding"]).render_as_string(hide_password=False)
 
     @model_validator(mode="after")
     def normalize_local_database_url(self) -> "Settings":

@@ -1,0 +1,12 @@
+**/.env
+**/.env.*
+**/.venv*
+**/node_modules
+**/dist
+**/__pycache__
+**/.pytest_cache
+**/.hypothesis
+**/test-results
+**/playwright-report
+.git
+competitor-visuals

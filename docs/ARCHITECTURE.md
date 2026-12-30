@@ -89,8 +89,9 @@ User `wall` connections and spec `avoid_adjacency` pairs never get a door.
 | `store/connections.ts` | pure helpers: upsert a room-pair connection, snap a door along its wall |
 | `services/mvpLayoutAdapter.ts` | `LayoutPlan` ⇄ canvas objects, plus `edgesFromLayout` |
 | `hooks/useMvpQualityValidation.ts` | debounced `/api/validate` after each edit; swaps in re-derived walls/doors |
-| `components/canvas/Plan2D*` | SVG floor plan (primary editor) |
-| `components/canvas/Canvas3D`, `RoomMesh` | React Three Fiber: real walls with door openings, rooms as floor slabs |
+| `components/canvas/PlanCanvas` | picks the drawing: 3D when the graphics allow it, otherwise the light plan; loads the 3D code only when needed |
+| `components/canvas/LightPlan*` | the editable plan as plain SVG, for computers without a graphics card |
+| `components/canvas/Canvas3D`, `RoomMesh` | React Three Fiber, also the plan view (`TopPlanOverlay`): real walls with door openings, rooms as floor slabs |
 | `components/canvas/RoomConnections` | Wall / Door / Open switch per neighbour of the selected room |
 | `components/canvas/roomGraphModel` + `useAccessGraph` | the access graph: synced edges with the user's newer choices laid over them, depth from the entrance, routes, and reasoning findings (unreachable, only-through-a-bedroom, private room opened to public) |
 | `components/canvas/RoomGraphView`, `ZoningView` | justified access graph (click a line to cycle wall/door/open) and how each zone is entered, both recomputed on every change |
@@ -100,6 +101,6 @@ room pair meets, from the last sync) and `mvpConnections` (the user's choices).
 
 ## Persistence
 
-PostgreSQL via SQLAlchemy async + Alembic (`backend/alembic/versions`, head `016`).
+PostgreSQL via SQLAlchemy async + Alembic (`backend/alembic/versions`, head `019`).
 Designs store the canvas JSON; each save creates a `DesignVersion`; auto-save
 writes a separate draft that never overwrites named versions.
