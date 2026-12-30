@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 from fastapi import HTTPException
-from sqlalchemy import desc, func, or_, select, update
+from sqlalchemy import delete, desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.design import Design
@@ -121,6 +121,14 @@ async def update_design_layout(
     next_version = (max_version_result.scalar_one_or_none() or 0) + 1
     design.layout_json = layout_json
     design.updated_at = datetime.now(timezone.utc)
+    # A named save is newer than any autosave before it. Left behind, that older
+    # draft would be opened in its place on the next load.
+    await db.execute(
+        delete(DesignVersion).where(
+            DesignVersion.design_id == design.id,
+            DesignVersion.version_type == AUTO_DRAFT_VERSION_TYPE,
+        )
+    )
 
     project_result = await db.execute(select(Project).where(Project.id == design.project_id))
     project = project_result.scalar_one_or_none()

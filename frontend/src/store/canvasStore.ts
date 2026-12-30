@@ -142,6 +142,8 @@ interface CanvasState {
   designRevision: number | null
   /** Set when a save was refused (another tab or collaborator saved first). */
   saveConflict: SaveConflict | null
+  /** The last rule check did not run, so the report on screen is out of date. Clearing it asks for a new check. */
+  planCheckFailed: boolean
   layoutMetadata: Record<string, unknown>
   generationInsights: GenerationInsights | null
   selectedId: string | null
@@ -185,6 +187,9 @@ interface CanvasState {
   /** Keep the local edits, stop autosaving over the server's newer copy, and show the options. */
   markSaveConflict: (conflict: SaveConflict) => void
   clearSaveConflict: () => void
+  /** A named save landed. Only the save details move on: the plan on screen,
+   * its undo steps and anything edited while saving stay as they are. */
+  markLayoutSaved: (saved: { designVersionId?: string; revision?: number }, editedSince: boolean) => void
   setDesignRevision: (revision: number | null) => void
   markDraftError: (message: string) => void
   clearDraftState: () => void
@@ -252,6 +257,9 @@ interface CanvasState {
 
 export const MIN_RESIZE_DIMENSION = 0.5
 export const DEFAULT_FLOOR_HEIGHT = 3.2
+/** The storeys the server accepts (Storey in backend schemas/layout_plan.py). */
+const LOWEST_FLOOR = -5
+const HIGHEST_FLOOR = 20
 export const DEFAULT_FLOOR: CanvasFloor = {
   id: 'floor_0',
   name: 'Ground Floor',
@@ -400,7 +408,8 @@ function finiteNumber(value: unknown, fallback: number) {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
 
-function floorName(level: number) {
+export function floorName(level: number) {
+  if (level < 0) return level === -1 ? 'Basement' : `Basement ${-level}`
   const names: Record<number, string> = {
     0: 'Ground Floor',
     1: 'First Floor',
@@ -612,6 +621,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
   designVersionId: null,
   designRevision: null,
   saveConflict: null,
+  planCheckFailed: false,
   layoutMetadata: {},
   generationInsights: null,
   selectedId: null,
@@ -692,6 +702,15 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
       saveConflict: conflict,
     }),
   clearSaveConflict: () => set({ saveConflict: null }),
+  markLayoutSaved: (saved, editedSince) =>
+    set((state) => ({
+      designVersionId: saved.designVersionId ?? state.designVersionId,
+      designRevision: saved.revision ?? state.designRevision,
+      saveConflict: null,
+      lastSavedAt: new Date().toISOString(),
+      ...CLEAN_DRAFT_STATE,
+      ...(editedSince ? markUnsaved() : { saveStatus: 'saved' as SaveStatus }),
+    })),
   setDesignRevision: (revision) => set({ designRevision: revision }),
   markDraftError: (message) =>
     set({
@@ -1328,6 +1347,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
   addFloorAbove: () =>
     set((state) => {
       const level = Math.max(...state.floors.map((f) => f.level)) + 1
+      if (level > HIGHEST_FLOOR) return state
       const floor: CanvasFloor = {
         id: nextId('floor'),
         name: floorName(level),
@@ -1346,6 +1366,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
   addFloorBelow: () =>
     set((state) => {
       const level = Math.min(...state.floors.map((f) => f.level)) - 1
+      if (level < LOWEST_FLOOR) return state
       const floor: CanvasFloor = {
         id: nextId('floor'),
         name: floorName(level),
@@ -1397,6 +1418,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
       designVersionId: layout.designVersionId ?? null,
       designRevision: layout.revision ?? null,
       saveConflict: null,
+      planCheckFailed: false,
       layoutMetadata: layout.metadata ?? {},
       generationInsights: layout.insights ?? null,
       selectedId: null,
@@ -1441,6 +1463,9 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
       floorHeight: DEFAULT_FLOOR_HEIGHT,
       designId: null,
       designVersionId: null,
+      designRevision: null,
+      saveConflict: null,
+      planCheckFailed: false,
       layoutMetadata: {},
       generationInsights: null,
       selectedId: null,

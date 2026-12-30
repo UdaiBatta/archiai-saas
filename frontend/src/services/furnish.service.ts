@@ -33,21 +33,6 @@ export function currentLayoutPlan(): LayoutPlan | null {
   return canvasObjectsToLayoutPlan(rooms, footprint, facing ?? 'east', connections, layoutMetadata.mvpFootprint as PlanZoneSpan | undefined)
 }
 
-/** The plan plus its windows (furniture keeps tall pieces clear of them). */
-export function withWindows(plan: LayoutPlan, objects: Room[], footprint: { x: number; z: number }): LayoutPlan {
-  const walls = new Map(plan.walls.map((wall) => [wall.id, wall]))
-  const windows = objects.flatMap((opening) => {
-    const wall = opening.objectType === 'window' && typeof opening.hostWallId === 'string' ? walls.get(opening.hostWallId) : undefined
-    if (!wall) return []
-    const horizontal = Math.abs(wall.x2 - wall.x1) >= Math.abs(wall.y2 - wall.y1)
-    const width = horizontal ? opening.size.w : opening.size.d
-    const centre = horizontal ? opening.position.x - footprint.x - wall.x1 : opening.position.z - footprint.z - wall.y1
-    const offset = Math.round(Math.max(0, centre - width / 2) * 1000) / 1000
-    return [{ id: opening.id, wall_ref: wall.id, offset, width, floor: opening.floorLevel ?? wall.floor ?? 0 }]
-  })
-  return { ...plan, windows }
-}
-
 /** Server pieces as editor objects, marked so the next furnish replaces them. */
 export function furnitureItemsToObjects(items: FurnitureItem[], footprint: { x: number; z: number }, floors: CanvasFloor[], floorHeight: number): Room[] {
   return items.map((item) => {
@@ -73,10 +58,10 @@ export function furnitureItemsToObjects(items: FurnitureItem[], footprint: { x: 
 /** Furnish every room of the current plan (one undo step); returns the warnings. */
 export async function furnishRooms(): Promise<string[]> {
   const plan = currentLayoutPlan()
-  const { rooms, floors, floorHeight, applyFurnishing } = useCanvasStore.getState()
+  const { floors, floorHeight, applyFurnishing } = useCanvasStore.getState()
   const footprint = floors[0]?.footprint
   if (!plan || !footprint) return ['There is no layout to furnish yet.']
-  const { data } = await api.post<FurnishResult>('/api/furnish', { layout: withWindows(plan, rooms, footprint) })
+  const { data } = await api.post<FurnishResult>('/api/furnish', { layout: plan })
   applyFurnishing(furnitureItemsToObjects(data.items, footprint, floors, floorHeight))
   return data.warnings
 }

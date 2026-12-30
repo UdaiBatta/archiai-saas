@@ -22,7 +22,7 @@ import ezdxf
 from ezdxf.enums import TextEntityAlignment
 
 from app.schemas.layout_plan import LayoutPlan
-from app.services.export.model import Building, WallGeom, building_from_plan
+from app.services.export.model import Building, WallGeom, building_from_plan, storey_name
 
 MM = 1000.0
 _STOREY_GAP_M = 5.0
@@ -34,10 +34,6 @@ _LAYERS = {
     "A-ANNO-TITL": 2,   # yellow
     "C-PROP-LINE": 6,   # magenta
 }
-
-
-def _storey_name(floor: int) -> str:
-    return "Ground floor" if floor == 0 else f"Floor {floor}"
 
 
 def _wall_frame(wall: WallGeom, building: Building, dx: float):
@@ -73,7 +69,7 @@ def layout_to_dxf(plan: LayoutPlan, title: str | None = None) -> bytes:
         dx = 0.0 if index == 0 else (
             building.width + _STOREY_GAP_M - min(xs) + (index - 1) * (house_w + _STOREY_GAP_M)
         )
-        label = _storey_name(floor)
+        label = storey_name(floor)
         heading = f"{title} - {label}" if title else label
         msp.add_text(heading, height=350, dxfattribs={"layer": "A-ANNO-TITL"}).set_placement(
             ((min(xs) + dx) * MM, (min(ys) - 1.5) * MM)

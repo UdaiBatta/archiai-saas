@@ -6,10 +6,11 @@ boundary lets Design, DesignVersion, share, and project-loading flows continue
 to consume their established schema while canonical artifacts remain intact.
 """
 
-from math import hypot, radians
+from math import hypot
 
 from app.config.mvp_defaults import WALL_HEIGHT_M
-from app.schemas.layout_plan import Door, LayoutPlan, PlanRoom, Wall
+from app.schemas.layout_plan import Door, LayoutPlan, PlanRoom, Wall, Window
+from app.services.export.model import WINDOW_HEAD_M, WINDOW_SILL_M, storey_name
 from app.services.parser.vastu import is_vastu_requested
 
 ROOM_COLORS: dict[str, str] = {
@@ -48,7 +49,8 @@ _ROOM_COLOR_ALIASES = {
 
 
 def _rotation(degrees: int = 0) -> dict[str, float]:
-    return {"x": 0.0, "y": radians(degrees), "z": 0.0}
+    # Degrees, as the editor stores them.
+    return {"x": 0.0, "y": float(degrees), "z": 0.0}
 
 
 def _room_color(room_type: str) -> str:
@@ -100,7 +102,10 @@ def _wall_object(wall: Wall, index: int) -> dict:
         },
         "rotation": _rotation(),
         "color": ROOM_COLORS["wall"],
-        **({"betweenRooms": list(wall.rooms)} if wall.rooms else {}),
+        # Rebuilt from the rooms after every edit; the editor deletes, moves
+        # and opens walls by these marks.
+        "derived": "engine",
+        **({"separates": list(wall.rooms), "betweenRooms": list(wall.rooms)} if wall.rooms else {}),
     }
 
 
@@ -153,6 +158,52 @@ def _door_object(door: Door, wall: Wall, index: int) -> dict:
     }
 
 
+def _window_object(window: Window, wall: Wall, index: int) -> dict:
+    """Twin of ``windowObject`` in the frontend adapter."""
+    dx = wall.x2 - wall.x1
+    dy = wall.y2 - wall.y1
+    length = hypot(dx, dy)
+    at = min(window.offset + window.width / 2, length)
+    horizontal = abs(dx) >= abs(dy)
+    marker_thickness = max(wall.thickness * 1.5, 0.16)
+    height = WINDOW_HEAD_M - WINDOW_SILL_M
+    return {
+        "id": window.id,
+        "label": f"Window {index}",
+        "roomType": "window",
+        "objectType": "window",
+        "floorId": f"floor_{window.floor}",
+        "floorLevel": window.floor,
+        "hostWallId": wall.id,
+        "position": {
+            "x": round(wall.x1 + (dx / length if length else 0.0) * at, 3),
+            "y": window.floor * WALL_HEIGHT_M + WINDOW_SILL_M + height / 2,
+            "z": round(wall.y1 + (dy / length if length else 0.0) * at, 3),
+        },
+        "size": {
+            "w": round(window.width if horizontal else marker_thickness, 3),
+            "h": height,
+            "d": round(marker_thickness if horizontal else window.width, 3),
+        },
+        "rotation": _rotation(),
+        "color": ROOM_COLORS["window"],
+        "derived": "engine",
+    }
+
+
+def _polygon_vertices(room: PlanRoom, plan: LayoutPlan) -> dict:
+    """The outline in canvas space, moved with its box if the box was clamped."""
+    if not room.vertices:
+        return {}
+    shift_x = _bounded_center(room.x, room.w, plan.plot.width_m) - (room.x + room.w / 2)
+    shift_z = _bounded_center(room.y, room.h, plan.plot.depth_m) - (room.y + room.h / 2)
+    return {
+        "polygonVertices": [
+            {"x": round(v.x + shift_x, 3), "z": round(v.y + shift_z, 3)} for v in room.vertices
+        ]
+    }
+
+
 def layout_plan_to_canvas(
     plan: LayoutPlan,
     *,
@@ -182,6 +233,7 @@ def layout_plan_to_canvas(
             "rotation": _rotation(room.rotation),
             "color": _room_color(room.type),
             **({"zoneId": room.zone_id} if room.zone_id is not None else {}),
+            **_polygon_vertices(room, plan),
         }
         for room in plan.rooms
     ]
@@ -196,8 +248,16 @@ def layout_plan_to_canvas(
         for index, door in enumerate(plan.doors, start=1)
         if door.wall_ref in walls_by_id
     ]
-    objects = [*room_objects, *wall_objects, *door_objects]
-    total_floors = max((room.floor for room in plan.rooms), default=0) + 1
+    window_objects = [
+        _window_object(window, walls_by_id[window.wall_ref], index)
+        for index, window in enumerate(plan.windows, start=1)
+        if window.wall_ref in walls_by_id
+    ]
+    objects = [*room_objects, *wall_objects, *door_objects, *window_objects]
+    levels = range(
+        min((0, *(room.floor for room in plan.rooms))),
+        max((0, *(room.floor for room in plan.rooms))) + 1,
+    )
     footprint = {
         # Existing canvas footprints store their minimum X/Z corner, not their
         # centre. The canonical plan already starts at the NW origin (0, 0).
@@ -214,7 +274,7 @@ def layout_plan_to_canvas(
         "buildingType": building_type,
         "style": "concept",
         "room_count": len(room_objects),
-        "totalFloors": total_floors,
+        "totalFloors": len(levels),
         "totalRooms": len(room_objects),
         "totalObjects": len(objects),
         "totalAreaSqm": total_area,
@@ -250,7 +310,7 @@ def layout_plan_to_canvas(
                 "name": (
                     "Ground Floor"
                     if floor == 0
-                    else ("First Floor" if floor == 1 else f"Floor {floor}")
+                    else ("First Floor" if floor == 1 else storey_name(floor))
                 ),
                 "level": floor,
                 "elevation": floor * WALL_HEIGHT_M,
@@ -260,7 +320,7 @@ def layout_plan_to_canvas(
                     if item["floorLevel"] == floor
                 ],
             }
-            for floor in range(total_floors)
+            for floor in levels
         ],
         "rooms": objects,
     }

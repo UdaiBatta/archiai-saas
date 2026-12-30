@@ -48,7 +48,10 @@ export function WorkspacePanel({ modelStage, reviewChanges, onReviewChanges, onC
   const layoutMetadata = useCanvasStore((s) => s.layoutMetadata)
   const placementMode = useCanvasStore((s) => s.placementMode)
   const setPlacementMode = useCanvasStore((s) => s.setPlacementMode)
-  const quality = useMemo(() => parseMvpQuality(layoutMetadata), [layoutMetadata])
+  const planCheckFailed = useCanvasStore((s) => s.planCheckFailed)
+  const lastQuality = useMemo(() => parseMvpQuality(layoutMetadata), [layoutMetadata])
+  // A report that no longer describes the plan on screen is not shown.
+  const quality = planCheckFailed ? null : lastQuality
   const selected = rooms.find((room) => room.id === selectedId)
   const spaces = rooms.filter((room) => COMPONENT_REGISTRY[room.objectType].category === 'space' && (selectedFloor === 'all' || (room.floorLevel ?? 0) === selectedFloor))
   const listed = modelStage ? rooms.filter((room) => room.objectType === 'furniture' && (selectedFloor === 'all' || (room.floorLevel ?? 0) === selectedFloor)) : spaces
@@ -99,6 +102,12 @@ export function WorkspacePanel({ modelStage, reviewChanges, onReviewChanges, onC
         )}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
+        {planCheckFailed && (
+          <div role="status" className="mb-3 rounded-lg border border-warn/30 bg-warn/10 px-3 py-2 text-[11px] leading-relaxed text-ink">
+            <p>Your latest changes have not been checked. Your work is not affected.</p>
+            <button type="button" onClick={() => useCanvasStore.setState({ planCheckFailed: false })} className="mt-1 font-semibold text-warn hover:text-ink">Check again</button>
+          </div>
+        )}
         {!reviewChanges && quality && <ProblemsSummary violations={quality.hard_violations} />}
         {reviewChanges ? (
           <>

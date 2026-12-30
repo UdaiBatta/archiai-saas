@@ -168,7 +168,7 @@ def test_door_requires_wall_ref():
 
 
 @pytest.mark.parametrize("model", [PlanRoom, Wall, Door])
-def test_geometry_floor_is_a_strict_non_negative_integer(model):
+def test_geometry_floor_is_a_strict_integer_from_basements_up(model):
     payloads = {
         PlanRoom: {
             "id": "r", "type": "bedroom", "label": "Bedroom",
@@ -180,7 +180,7 @@ def test_geometry_floor_is_a_strict_non_negative_integer(model):
     with pytest.raises(ValidationError):
         model.model_validate({**payloads[model], "floor": "1"})
     with pytest.raises(ValidationError):
-        model.model_validate({**payloads[model], "floor": -1})
+        model.model_validate({**payloads[model], "floor": -6})
 
 
 # ── Step 0.3 — QualityReport contract ────────────────────────────────────────

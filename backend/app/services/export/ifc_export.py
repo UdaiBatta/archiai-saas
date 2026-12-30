@@ -28,7 +28,7 @@ from ifcopenshell.util.shape_builder import ShapeBuilder
 
 from app.config.mvp_defaults import WALL_HEIGHT_M
 from app.schemas.layout_plan import LayoutPlan
-from app.services.export.model import SLAB_THICKNESS_M, Building, WallGeom, building_from_plan
+from app.services.export.model import SLAB_THICKNESS_M, Building, WallGeom, building_from_plan, storey_name
 
 api = ifcopenshell.api
 
@@ -71,7 +71,7 @@ def layout_to_ifc(plan: LayoutPlan, title: str | None = None) -> bytes:
     storeys = {}
     for floor in building.floors:
         storey = api.root.create_entity(
-            f, ifc_class="IfcBuildingStorey", name="Ground floor" if floor == 0 else f"Floor {floor}"
+            f, ifc_class="IfcBuildingStorey", name=storey_name(floor)
         )
         storey.Elevation = building.elevation(floor)
         api.geometry.edit_object_placement(f, product=storey, matrix=_matrix((0.0, 0.0, building.elevation(floor))))

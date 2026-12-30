@@ -202,4 +202,21 @@ describe('useMvpQualityValidation', () => {
 
     expect(validateAndSyncMvpLayout).not.toHaveBeenCalled()
   })
+
+  it('says when a check did not run, and checks once more on request', async () => {
+    vi.mocked(validateAndSyncMvpLayout).mockRejectedValueOnce(new Error('offline'))
+    renderHook(() => useMvpQualityValidation({ debounceMs: 100 }))
+    act(() => useCanvasStore.getState().updateRoom('room-1', { position: { x: 8, y: 1.5, z: 2 } }))
+    await advance(100)
+    expect(useCanvasStore.getState().planCheckFailed).toBe(true)
+    await advance(1000)
+    expect(validateAndSyncMvpLayout).toHaveBeenCalledTimes(1) // no retry storm
+
+    act(() => useCanvasStore.setState({ planCheckFailed: false }))
+    await advance(100)
+    await advance(1000)
+    expect(validateAndSyncMvpLayout).toHaveBeenCalledTimes(2)
+    expect(useCanvasStore.getState().planCheckFailed).toBe(false)
+    expect(useCanvasStore.getState().layoutMetadata.mvpQuality).toEqual(refreshedQuality)
+  })
 })

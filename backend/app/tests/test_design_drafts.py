@@ -265,3 +265,15 @@ async def test_saved_layout_keeps_editor_metadata_on_reload(client: AsyncClient)
     latest = await client.get(f"/api/design/project/{project_id}/latest", headers=headers)
     assert latest.json()["metadata"]["savedViews"] == [view]
     assert latest.json()["metadata"]["site"] == {"boundary": [[0, 0]]}
+
+
+async def test_named_save_replaces_the_older_autosave(client: AsyncClient):
+    token = await _register_and_token(client, "draft-stale@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+    layout = await _create_design(client, token, "stale")
+    url = f"/api/design/{layout['designId']}"
+    await client.put(f"{url}/draft", json={"layout": _draft_layout(layout, "Older autosave")}, headers=headers)
+    saved = await client.put(url, json={"layout": _draft_layout(layout, "Named save")}, headers=headers)
+    assert saved.status_code == 200
+    # Reopening must land on the named save, not on the autosave before it.
+    assert (await client.get(f"{url}/draft", headers=headers)).status_code == 404

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 
 import { revisionConflictOf, saveDesignDraft } from '../services/design.service'
 import { useCanvasStore } from '../store/canvasStore'
@@ -40,14 +40,34 @@ export function useAutoSave({
   const saveConflict = useCanvasStore((state) => state.saveConflict)
   const markDirty = useCanvasStore((state) => state.markDirty)
   const mountedRef = useRef(true)
-  const savingRef = useRef(false)
+  /** The draft on its way to the server, resolving to the design's new revision. */
+  const inFlightRef = useRef<Promise<number | undefined> | null>(null)
+  const designIdRef = useRef(designId)
+  designIdRef.current = designId
 
+  // Leaving the editor sends the last few seconds of edits instead of dropping them.
   useEffect(() => {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      const state = useCanvasStore.getState()
+      const id = designIdRef.current
+      if (!id || state.designId !== id || !state.hasUnsavedChanges || state.draftStatus === 'saving' || state.saveConflict) return
+      const layout = state.serializeLayout()
+      void (async () => {
+        const baseRevision = (await inFlightRef.current) ?? state.designRevision
+        await saveDesignDraft(id, layout, { baseRevision })
+      })().catch((error) => console.warn('Could not save the last edits', error))
     }
   }, [])
+
+  // Closing or reloading the tab cannot wait for a save, so the browser asks first.
+  useEffect(() => {
+    if (!designId || !hasUnsavedChanges || saveConflict) return
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [designId, hasUnsavedChanges, saveConflict])
 
   useEffect(() => {
     // While a save is refused (conflict) nothing is sent: the user chooses what
@@ -57,15 +77,16 @@ export function useAutoSave({
     }
 
     const timer = window.setTimeout(async () => {
-      if (savingRef.current) return
+      if (inFlightRef.current) return
 
-      savingRef.current = true
       markDraftSaving()
 
       try {
         const payload = serializeLayout()
         const saved = JSON.stringify(payload)
-        const draft = await saveDesignDraft(designId, payload, { baseRevision: useCanvasStore.getState().designRevision })
+        const request = saveDesignDraft(designId, payload, { baseRevision: useCanvasStore.getState().designRevision })
+        inFlightRef.current = request.then((saved) => saved.revision, () => undefined)
+        const draft = await request
         if (!mountedRef.current) return
         markDraftSaved(draft.updatedAt ?? draft.createdAt, draft.id, draft.revision)
         // Edits that landed while the request was in flight are not in this
@@ -79,7 +100,7 @@ export function useAutoSave({
         if (conflict) markSaveConflict(conflict)
         else markDraftError(getErrorMessage(error))
       } finally {
-        savingRef.current = false
+        inFlightRef.current = null
       }
     }, debounceMs)
 
@@ -100,4 +121,7 @@ export function useAutoSave({
     saveConflict,
     serializeLayout,
   ])
+
+  /** Resolves once no autosave is on its way to the server. */
+  return useCallback(async () => void (await inFlightRef.current), [])
 }

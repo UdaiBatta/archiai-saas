@@ -36,6 +36,7 @@ export function BottomStatusBar() {
     () => parseProgramValidation(layoutMetadata),
     [layoutMetadata],
   )
+  const planCheckFailed = useCanvasStore((s) => s.planCheckFailed)
   const mvpQuality = useMemo(
     () => parseMvpQuality(layoutMetadata),
     [layoutMetadata],
@@ -85,7 +86,9 @@ export function BottomStatusBar() {
             {selectedFloor === 'all' ? 'All Floors' : activeFloor?.name ?? `Level ${selectedFloor}`}
           </span>
         </Segment>
-        {validation ? (
+        {planCheckFailed ? (
+          <Segment className="hidden xl:flex"><span className="text-warn">Not checked</span></Segment>
+        ) : validation ? (
           <Segment className="hidden xl:flex">
             Validation:
             <span className="ml-2 text-ok">{validation.summary.satisfiedCount} satisfied</span>

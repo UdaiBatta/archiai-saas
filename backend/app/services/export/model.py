@@ -101,6 +101,12 @@ class Building:
         return floor * WALL_HEIGHT_M
 
 
+def storey_name(floor: int) -> str:
+    if floor < 0:
+        return "Basement" if floor == -1 else f"Basement {-floor}"
+    return "Ground floor" if floor == 0 else f"Floor {floor}"
+
+
 def building_from_plan(plan: LayoutPlan) -> Building:
     openings: dict[str, list[Opening]] = {}
     for door in plan.doors:

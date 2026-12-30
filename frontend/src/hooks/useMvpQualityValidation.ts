@@ -119,6 +119,8 @@ export function useMvpQualityValidation({
   )
   const previousFingerprint = useRef<string | null>(null)
   const requestSequence = useRef(0)
+  const checkFailed = useCanvasStore((state) => state.planCheckFailed)
+  const checkHadFailed = useRef(false)
 
   useEffect(() => {
     const requirements = parseRequirements(requirementsValue)
@@ -150,7 +152,11 @@ export function useMvpQualityValidation({
         return
       }
     } else if (previousFingerprint.current === fingerprint) {
-      return
+      // The user asked for the failed check again; anything else is up to date.
+      const retry = checkHadFailed.current && !checkFailed
+      checkHadFailed.current = checkFailed
+      if (!retry) return
+      previousFingerprint.current = '' // stays due even if a re-render cancels this timer
     }
 
     const requestId = ++requestSequence.current
@@ -170,6 +176,7 @@ export function useMvpQualityValidation({
       void validateAndSyncMvpLayout(plan, { requirements, includeVastu })
         .then(({ layout, quality }) => {
           if (cancelled || requestId !== requestSequence.current) return
+          checkHadFailed.current = false
           useCanvasStore.setState((state) => {
             // A newer edit may land before React runs this effect's cleanup.
             // Never paint derived geometry from an older room snapshot.
@@ -187,6 +194,7 @@ export function useMvpQualityValidation({
             previousFingerprint.current = geometryFingerprint(rooms, syncedConnections, state.floors[0]?.footprint)
             return {
               rooms,
+              planCheckFailed: false,
               selectedId: followSelection(state.rooms, rooms, state.selectedId),
               // Quality and rebuilt walls/doors are derived state: preserve
               // edit history, activity, and the current dirty/save status.
@@ -200,7 +208,8 @@ export function useMvpQualityValidation({
           })
         })
         .catch(() => {
-          // Preserve the last known report on a transient validation failure.
+          // Keep the last report, but say it no longer describes this plan.
+          if (!cancelled && requestId === requestSequence.current) useCanvasStore.setState({ planCheckFailed: true })
         })
     }, debounceMs)
 
@@ -208,5 +217,5 @@ export function useMvpQualityValidation({
       cancelled = true
       window.clearTimeout(timeoutId)
     }
-  }, [building, connections, debounceMs, fingerprint, floors, hasEdges, includeVastu, objects, pipeline, requirementsValue])
+  }, [building, checkFailed, connections, debounceMs, fingerprint, floors, hasEdges, includeVastu, objects, pipeline, requirementsValue])
 }

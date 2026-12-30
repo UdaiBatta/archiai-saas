@@ -269,15 +269,12 @@ describe('useAutoSave', () => {
     expect(useCanvasStore.getState().draftError).toBe('Draft save failed')
   })
 
-  it('cleans up the debounce timer on unmount', async () => {
-    useCanvasStore.getState().markDirty()
-    const { unmount } = renderHook(() =>
-      useAutoSave({ designId: 'design-1', debounceMs: 100 })
-    )
-
+  it('sends the last edits when the editor closes before the next autosave', async () => {
+    const { unmount } = renderHook(() => useAutoSave({ designId: 'design-1', debounceMs: 3000 }))
+    act(() => useCanvasStore.getState().updateRoom('room-1', { label: 'Last edit' }))
     unmount()
-    await advance(100)
-
-    expect(saveDesignDraft).not.toHaveBeenCalled()
+    await advance(3000) // the pending timer must not send it a second time
+    expect(saveDesignDraft).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(saveDesignDraft).mock.calls[0][1].rooms[0].label).toBe('Last edit')
   })
 })

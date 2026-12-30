@@ -32,6 +32,8 @@ test.describe('export', () => {
     expect(text).toContain('SECTION')
     for (const layer of ['A-WALL', 'A-DOOR', 'A-GLAZ', 'A-AREA-IDEN']) expect(text, layer).toContain(layer)
     for (const room of ROOMS) expect(text, room).toContain(room)
+    // The layer is always declared; the glazing lines are what a window adds.
+    expect(text.match(/^LINE\r?\n(?:(?!^ {2}0\r?$)[\s\S])*?A-GLAZ/gm)?.length ?? 0, 'glazing lines').toBeGreaterThan(0)
   })
 
   test('IFC: BIM file with a building storey, walls and a space per room', async ({ page }) => {
@@ -42,6 +44,7 @@ test.describe('export', () => {
     expect(text).toContain('IFCBUILDINGSTOREY')
     expect(text).toContain('IFCWALL')
     expect(text.match(/IFCSPACE\(/g)?.length, 'one IfcSpace per room').toBe(ROOMS.length)
+    expect(text.match(/IFCWINDOW\(/g)?.length ?? 0, 'windows').toBeGreaterThan(0)
     for (const room of ROOMS) expect(text, room).toContain(room)
   })
 

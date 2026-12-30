@@ -447,7 +447,7 @@ def _staircase_alignment_violations(
         expected_floors or 0,
         max((room.floor for room in rooms), default=-1) + 1,
     )
-    floors = list(range(floor_count))
+    floors = list(range(min((room.floor for room in rooms), default=0), floor_count))
     if len(floors) <= 1:
         return []
     stairs = {

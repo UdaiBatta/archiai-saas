@@ -223,7 +223,13 @@ function QualityValidation() {
   return null
 }
 
+/** One editor per project: switching projects starts clean instead of carrying state over. */
 export default function ProjectPage() {
+  const { id } = useParams<{ id: string }>()
+  return <ProjectEditor key={id} />
+}
+
+function ProjectEditor() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const location = useLocation()
@@ -238,6 +244,7 @@ export default function ProjectPage() {
   const [project, setProject] = useState<Project | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [loadAttempt, setLoadAttempt] = useState(0)
 
   const [editing, setEditing] = useState(false)
   const [editTitle, setEditTitle] = useState('')
@@ -298,7 +305,8 @@ export default function ProjectPage() {
   const serializeLayout = useCanvasStore((s) => s.serializeLayout)
   const setRecoveredDraftAvailable = useCanvasStore((s) => s.setRecoveredDraftAvailable)
 
-  useAutoSave({ designId, enabled: Boolean(designId) })
+  // Paused while a named save runs: two saves on one revision would refuse each other.
+  const autosaveSettled = useAutoSave({ designId, enabled: Boolean(designId) && !layoutSaving })
 
   useEffect(
     () => () => {
@@ -506,13 +514,16 @@ export default function ProjectPage() {
     useCanvasStore.setState({ saveStatus: 'saving' })
     const thumbnailUrl = captureCanvasThumbnail()
     try {
-      const result = await saveDesignLayout(designId, serializeLayout(), {
+      await autosaveSettled()
+      const layout = serializeLayout()
+      const sent = JSON.stringify(layout)
+      const result = await saveDesignLayout(designId, layout, {
         versionName: versionName.trim() || undefined,
         changeSummary: changeSummary.trim() || undefined,
         thumbnailUrl,
         baseRevision: useCanvasStore.getState().designRevision,
       })
-      loadLayout(result)
+      useCanvasStore.getState().markLayoutSaved(result, JSON.stringify(serializeLayout()) !== sent)
       setRecoveredDraftAvailable(false)
       setVersionName('')
       setChangeSummary('')
@@ -540,70 +551,62 @@ export default function ProjectPage() {
 
   useEffect(() => {
     if (!id) return
-    const projectId = id
     let active = true
 
-    async function loadProject() {
+    // Never show, or autosave, the project that was open before this one.
+    clearLayout()
+    setLoading(true)
+    setError(null)
+
+    async function loadProject(projectId: string) {
       try {
-        const data = await projectService.get(projectId)
+        const [data, latestDesign] = await Promise.all([
+          projectService.get(projectId),
+          getLatestProjectDesign(projectId).catch((err) => {
+            if ((err as { response?: { status?: number } }).response?.status === 404) return null // no plan yet
+            throw err
+          }),
+        ])
+        // A draft that cannot be read stops the load too: opening the older
+        // saved copy instead would let autosave write over the newer work.
+        const draft = latestDesign?.designId ? await fetchDesignDraft(latestDesign.designId) : null
         if (!active) return
         setProject(data)
-        try {
-          const latestDesign = await getLatestProjectDesign(projectId)
-          if (active) {
-            loadLayout(latestDesign)
-            setRecoveredDraftAvailable(false)
+        if (latestDesign) {
+          loadLayout(latestDesign)
+          // Autosave is the user's latest work: open on it, no "recover?"
+          // prompt. The status shows it as auto-saved, not a named save.
+          if (draft && hasRecoverableDraft(latestDesign, draft)) {
+            loadLayout(draft)
+            useCanvasStore.setState({
+              saveStatus: 'unsaved',
+              hasUnsavedChanges: false,
+              draftStatus: 'saved',
+              lastDraftSavedAt: draft.updatedAt ?? draft.createdAt,
+              latestDraftVersionId: draft.id,
+            })
           }
-          if (latestDesign.designId) {
-            try {
-              const draft = await fetchDesignDraft(latestDesign.designId)
-              // The draft was read after the saved copy, so its revision is the newer one.
-              if (active && draft?.revision != null) useCanvasStore.getState().setDesignRevision(draft.revision)
-              // Autosave is the user's latest work: open on it, no "recover?"
-              // prompt. The status shows it as auto-saved, not a named save.
-              if (active && draft && hasRecoverableDraft(latestDesign, draft)) {
-                loadLayout(draft)
-                useCanvasStore.setState({
-                  saveStatus: 'unsaved',
-                  hasUnsavedChanges: false,
-                  draftStatus: 'saved',
-                  lastDraftSavedAt: draft.updatedAt ?? draft.createdAt,
-                  latestDraftVersionId: draft.id,
-                })
-              }
-            } catch (draftErr) {
-              console.warn('Failed to load auto-save draft', draftErr)
-            }
-          }
-        } catch (designErr) {
-          const apiErr = designErr as { response?: { status?: number } }
-          if (apiErr.response?.status === 404) {
-            if (active) {
-              clearLayout()
-            }
-          } else {
-            console.warn('Failed to load latest project design', designErr)
-          }
+          // The draft was read after the saved copy, so its revision is the newer one.
+          if (draft?.revision != null) useCanvasStore.getState().setDesignRevision(draft.revision)
         }
-        if (active) setLoading(false)
+        setLoading(false)
       } catch (err) {
-        const apiErr = err as { response?: { status?: number; data?: { error?: string } } }
         if (!active) return
-        if (apiErr.response?.status === 404) {
+        if ((err as { response?: { status?: number } }).response?.status === 404) {
           navigate('/projects')
         } else {
-          setError(apiErr.response?.data?.error ?? 'Failed to load project')
+          setError(getApiErrorMessage(err, 'This project could not be opened. Check your connection and try again.'))
           setLoading(false)
         }
       }
     }
 
-    loadProject()
+    void loadProject(id)
 
     return () => {
       active = false
     }
-  }, [id, navigate, loadLayout])
+  }, [id, navigate, loadLayout, clearLayout, loadAttempt])
 
   // Adopt ?view= from the URL (initial load, back/forward navigation).
   useEffect(() => {
@@ -755,7 +758,13 @@ export default function ProjectPage() {
   if (error) {
     return (
       <div className="flex h-screen items-center justify-center">
-        <p className="text-danger">{error}</p>
+        <div role="alert" className="max-w-sm px-6 text-center">
+          <p className="text-sm text-ink">{error}</p>
+          <div className="mt-4 flex justify-center gap-2">
+            <button type="button" onClick={() => setLoadAttempt((n) => n + 1)} className="rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-graphite-950 hover:bg-accent-bright">Try again</button>
+            <button type="button" onClick={() => navigate('/projects')} className="rounded-lg border border-ink/15 px-4 py-2 text-xs text-ink hover:border-ink/30">All projects</button>
+          </div>
+        </div>
       </div>
     )
   }

@@ -122,6 +122,7 @@ export function RightPanel({ onCreateModel, open = true, onClose }: { onCreateMo
     () => parseProgramValidation(layoutMetadata),
     [layoutMetadata],
   )
+  const planCheckFailed = useCanvasStore((s) => s.planCheckFailed)
   const mvpQuality = useMemo(
     () => parseMvpQuality(layoutMetadata),
     [layoutMetadata],
@@ -668,7 +669,7 @@ export function RightPanel({ onCreateModel, open = true, onClose }: { onCreateMo
         )}
       </div>
       <div className="flex-1 overflow-y-auto p-3">
-        {mvpQuality && (
+        {mvpQuality && !planCheckFailed && (
           <div className="mb-3">
             <QualityPanel quality={mvpQuality} />
           </div>
