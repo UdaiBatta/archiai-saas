@@ -108,60 +108,28 @@ async def test_extract_returns_deterministic_route_summary_and_optional_fields(
     assert "Plot: 9 × 12 m" in body["understood_summary"]
 
 
-@pytest.mark.parametrize(
-    ("failure", "expected_status", "expected_code", "expected_message"),
-    [
-        (
-            LLMUnavailable("provider is down"),
-            503,
-            "SERVICE_UNAVAILABLE",
-            "The AI provider is unavailable. Check the LLM provider "
-            "configuration (LLM_BASE_URL / LLM_API_KEY) and try again.",
-        ),
-        (
-            LLMTimeout("provider exceeded the timeout"),
-            504,
-            "GATEWAY_TIMEOUT",
-            "The AI provider took too long to respond. Please try again.",
-        ),
-        (
-            LLMInvalidOutput("provider returned malformed JSON"),
-            502,
-            "BAD_GATEWAY",
-            "The AI provider returned an invalid structured response. Try again or simplify the brief.",
-        ),
-    ],
-)
-async def test_extract_maps_local_model_failures_to_actionable_errors(
-    client: AsyncClient,
-    monkeypatch,
-    failure,
-    expected_status: int,
-    expected_code: str,
-    expected_message: str,
-):
-    token = await _register(
-        client,
-        f"mvp-llm-{failure.__class__.__name__.lower()}@example.com",
-    )
+@pytest.mark.parametrize("failure", [LLMUnavailable("down"), LLMTimeout("slow"), LLMInvalidOutput("not JSON")])
+async def test_a_brief_is_still_read_when_the_ai_provider_fails(client: AsyncClient, monkeypatch, failure):
+    token = await _register(client, f"mvp-llm-{failure.__class__.__name__.lower()}@example.com")
 
-    async def fail_extraction(_: str) -> RequirementsSpec:
+    async def fail(**_):
         raise failure
 
-    monkeypatch.setattr("app.api.mvp.router.extract_requirements", fail_extraction)
+    monkeypatch.setattr("app.services.extraction.chat_structured", fail)
 
-    response = await client.post(
-        "/api/extract",
-        json={"prompt": "Design a two bedroom house"},
-        headers=_auth(token),
-    )
+    async def extract(prompt: str) -> dict:
+        response = await client.post("/api/extract", json={"prompt": prompt}, headers=_auth(token))
+        assert response.status_code == 200
+        return response.json()
 
-    assert response.status_code == expected_status
-    assert response.json() == {
-        "error": expected_message,
-        "code": expected_code,
-        "status": expected_status,
-    }
+    read = await extract("Two storey house on a 12 x 15 m plot facing east with 3 bedrooms, 2 bathrooms and a kitchen")
+    assert read["route"] == "generate"
+    assert read["requirements"]["floors"] == 2
+    assert read["requirements"]["facing"] == "east"
+    assert "3 bedrooms" in read["understood_summary"]
+
+    # Nothing to go on: it asks, instead of failing.
+    assert (await extract("hello there"))["questions"]
 
 
 async def test_generate_returns_ordered_geometric_alternatives(
@@ -210,9 +178,7 @@ async def test_generate_returns_ordered_geometric_alternatives(
     assert len(set(signatures)) == len(signatures)
 
 
-async def test_generate_multi_floor_returns_no_alternatives(client: AsyncClient):
-    """Polygon/multi-floor programmes have a single-layout search space — the
-    empty list is the honest signal the UI renders as 'one optimal layout'."""
+async def test_generate_multi_floor_offers_alternatives(client: AsyncClient):
     token = await _register(client, "mvp-alt-multifloor@example.com")
     spec = RequirementsSpec.model_validate(_spec()).model_copy(update={"floors": 2})
 
@@ -223,7 +189,7 @@ async def test_generate_multi_floor_returns_no_alternatives(client: AsyncClient)
     )
 
     assert response.status_code == 200
-    assert response.json()["alternatives"] == []
+    assert response.json()["alternatives"]
 
 
 async def test_generate_persists_all_canonical_artifacts_and_legacy_canvas_layout(

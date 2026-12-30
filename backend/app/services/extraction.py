@@ -10,6 +10,7 @@ JSON exactly once.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections.abc import Awaitable, Callable, Mapping
 from copy import deepcopy
@@ -23,9 +24,11 @@ from app.services.catalog import (
     INFERRED_CONFIDENCE_FLOOR,
     resolve_alias,
 )
-from app.services.llm_client import chat_structured
+from app.services.llm_client import LLMError, chat_structured
 from app.services.parser.constraint_extractor import extract_constraints
 from app.services.parser.room_extractor import extract_explicit_rooms
+
+logger = logging.getLogger(__name__)
 
 
 SYSTEM_PROMPT = """You extract architectural briefs into the supplied JSON schema.
@@ -193,7 +196,7 @@ _EXPLICIT_BEDROOM_RE = re.compile(
 )
 _FACING_PATTERNS = (
     re.compile(r"\b(north|south|east|west)[ -]?facing\b", re.IGNORECASE),
-    re.compile(r"\bfaces?\s+(north|south|east|west)\b", re.IGNORECASE),
+    re.compile(r"\b(?:faces?|facing)\s+(north|south|east|west)\b", re.IGNORECASE),
 )
 _INJECTION_PATTERNS = (
     re.compile(
@@ -1096,7 +1099,13 @@ def _correction_prompt(
 async def extract_requirements(
     prompt: str, *, chat: StructuredChat | None = None
 ) -> RequirementsSpec:
-    """Extract and validate a brief, correcting malformed model JSON once."""
+    """Extract and validate a brief, correcting malformed model JSON once.
+
+    Without a working AI provider the brief is read by the text rules alone:
+    they catch room names, counts, plot and facing, and the user reviews the
+    result before anything is drawn. A brief they find no rooms in comes back
+    as questions, not as an error.
+    """
     if not isinstance(prompt, str):
         raise ExtractionFailed("Prompt must be a string.", raw_output=prompt)
 
@@ -1106,11 +1115,15 @@ async def extract_requirements(
     last_errors: list[dict[str, Any]] = []
 
     for attempt in range(2):
-        last_raw = await chat_fn(
-            system=_system_prompt(),
-            user=user_message,
-            schema=RequirementsSpec.model_json_schema(),
-        )
+        try:
+            last_raw = await chat_fn(
+                system=_system_prompt(),
+                user=user_message,
+                schema=RequirementsSpec.model_json_schema(),
+            )
+        except LLMError as exc:
+            logger.warning("Reading the brief without the AI provider: %s", type(exc).__name__)
+            last_raw = {}
         try:
             normalized = normalize_extraction(last_raw, prompt=prompt)
             return RequirementsSpec.model_validate(normalized)
