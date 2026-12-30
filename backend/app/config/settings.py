@@ -60,6 +60,10 @@ class Settings(BaseSettings):
     # cut off mid-object.
     LLM_REASONING_EFFORT: str = ""
 
+    # Sign in with Google: the OAuth client ID of type "Web application" from
+    # the Google Cloud console. Empty = the Google button is not shown.
+    GOOGLE_CLIENT_ID: str = ""
+
     # Razorpay (Phase 3). All optional so dev/tests run without them; order
     # creation is disabled and the webhook rejects everything until set.
     RAZORPAY_KEY_ID: str = ""

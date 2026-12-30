@@ -2,7 +2,8 @@ import hashlib
 from datetime import datetime, timezone
 
 from fastapi import HTTPException
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.refresh_token import RefreshToken
@@ -16,7 +17,8 @@ from app.schemas.auth import (
     UpdateProfileRequest,
     UserOut,
 )
-from app.utils.hashing import hash_password, verify_password
+from app.services.google_auth import verify_google_credential
+from app.utils.hashing import NO_PASSWORD, hash_password, verify_password
 from app.utils.jwt import (
     TOKEN_TYPE_REFRESH,
     create_access_token,
@@ -44,6 +46,22 @@ async def _issue_refresh_token(db: AsyncSession, user_id: str) -> str:
     return token
 
 
+async def _signed_in(db: AsyncSession, user: User) -> AuthResponse:
+    return AuthResponse(
+        access_token=create_access_token(user.id),
+        refresh_token=await _issue_refresh_token(db, user.id),
+        user=UserOut.model_validate(user),
+    )
+
+
+async def _revoke_sessions(db: AsyncSession, user_id: str) -> None:
+    await db.execute(
+        update(RefreshToken)
+        .where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=datetime.now(timezone.utc))
+    )
+
+
 async def register_user(db: AsyncSession, data: RegisterRequest) -> AuthResponse:
     result = await db.execute(select(User).where(User.email == data.email))
     if result.scalar_one_or_none() is not None:
@@ -58,13 +76,7 @@ async def register_user(db: AsyncSession, data: RegisterRequest) -> AuthResponse
     await db.commit()
     await db.refresh(user)
 
-    token = create_access_token(user.id)
-    refresh = await _issue_refresh_token(db, user.id)
-    return AuthResponse(
-        access_token=token,
-        refresh_token=refresh,
-        user=UserOut.model_validate(user),
-    )
+    return await _signed_in(db, user)
 
 
 async def login_user(db: AsyncSession, data: LoginRequest) -> AuthResponse:
@@ -74,13 +86,42 @@ async def login_user(db: AsyncSession, data: LoginRequest) -> AuthResponse:
     if user is None or not verify_password(data.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
-    token = create_access_token(user.id)
-    refresh = await _issue_refresh_token(db, user.id)
-    return AuthResponse(
-        access_token=token,
-        refresh_token=refresh,
-        user=UserOut.model_validate(user),
-    )
+    return await _signed_in(db, user)
+
+
+async def login_with_google(db: AsyncSession, credential: str) -> AuthResponse:
+    """Sign in with Google, creating the account on first use."""
+    google = await verify_google_credential(credential)
+    by_sub = select(User).where(User.google_sub == google.sub)
+    user = await db.scalar(by_sub)
+    if user is None:
+        user = await db.scalar(select(User).where(func.lower(User.email) == google.email.lower()).limit(1))
+        if user is None:
+            user = User(email=google.email, name=google.name, hashed_password=NO_PASSWORD, google_sub=google.sub)
+            db.add(user)
+        elif user.google_sub is not None or not google.owns_email:
+            raise HTTPException(
+                status_code=409,
+                detail="An account with this email already exists. Sign in with your password instead.",
+            )
+        else:
+            # Registration never checked who owns this address, so the password
+            # may be a stranger's: anyone could have signed up with it first.
+            # The proven owner takes the account, and a new password is set in
+            # Settings.
+            user.google_sub = google.sub
+            user.hashed_password = NO_PASSWORD
+            await _revoke_sessions(db, user.id)
+        try:
+            await db.commit()
+        except IntegrityError:
+            # The same first sign-in, sent twice: the other request made the account.
+            await db.rollback()
+            user = await db.scalar(by_sub)
+            if user is None:
+                raise HTTPException(status_code=409, detail="Could not sign in with Google. Please try again.")
+        await db.refresh(user)
+    return await _signed_in(db, user)
 
 
 async def _get_active_refresh_token(db: AsyncSession, token: str) -> RefreshToken:
@@ -163,17 +204,9 @@ async def change_password(db: AsyncSession, token: str, data: ChangePasswordRequ
     """Change the password and sign out every other session: all of the user's
     refresh tokens are revoked, and this session gets a fresh pair."""
     user = await _user_from_token(db, token)
-    if not verify_password(data.current_password, user.hashed_password):
+    if user.has_password and not verify_password(data.current_password, user.hashed_password):
         raise HTTPException(status_code=400, detail="Current password is incorrect")
     user.hashed_password = hash_password(data.new_password)
-    await db.execute(
-        update(RefreshToken)
-        .where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))
-        .values(revoked_at=datetime.now(timezone.utc))
-    )
+    await _revoke_sessions(db, user.id)
     await db.commit()
-    return AuthResponse(
-        access_token=create_access_token(user.id),
-        refresh_token=await _issue_refresh_token(db, user.id),
-        user=UserOut.model_validate(user),
-    )
+    return await _signed_in(db, user)
