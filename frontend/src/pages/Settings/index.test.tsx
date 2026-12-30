@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import api from '@/services/api'
 import { authService } from '@/services/auth.service'
 import { useAuthStore } from '@/store/authStore'
 import { loadPreferences } from '@/utils/preferences'
@@ -24,7 +23,6 @@ beforeEach(() => {
   localStorage.clear()
   document.documentElement.classList.remove('reduce-motion')
   useAuthStore.setState({ user: USER, isAuthenticated: true, token: 't', refreshToken: 'r' })
-  vi.spyOn(api, 'get').mockResolvedValue({ data: { plan_code: 'free' } })
 })
 
 describe('Settings page', () => {
@@ -36,9 +34,8 @@ describe('Settings page', () => {
     expect(email).toHaveValue('ada@example.com')
     expect(email).toHaveAttribute('readonly')
     expect(email).toHaveAccessibleDescription('Contact support to change your email.')
-    expect(await screen.findByText('Starter')).toBeInTheDocument()
-    expect(screen.getByText('PNG export')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'View plans' })).toHaveAttribute('href', '/pricing')
+    expect(await screen.findByText('Free beta')).toBeInTheDocument()
+    expect(screen.getByText('Team workspaces')).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: 'Settings sections' })).toBeInTheDocument()
   })
 
@@ -74,7 +71,7 @@ describe('Settings page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Change password' }))
 
     expect(changePassword).toHaveBeenCalledWith({ current_password: 'password123', new_password: 'brandnew123' })
-    expect(await screen.findByText('Password changed. Other devices were signed out.')).toBeInTheDocument()
+    expect(await screen.findByText('Password saved. Other devices were signed out.')).toBeInTheDocument()
   })
 
   it('shows and hides a password', async () => {

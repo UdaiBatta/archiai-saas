@@ -8,7 +8,6 @@ import { ExamplePlanDrawing } from '../../components/website/ExamplePlanDrawing'
 import { FeatureBento, panelClass } from '../../components/website/FeatureBento'
 import { PricingCard } from '../../components/website/PricingCard'
 import { EXAMPLE } from '../../constants/examplePlan'
-import { PLANS } from '../../constants/plans'
 import { useHashScroll } from '../../hooks/useHashScroll'
 
 // The real sequence a project goes through, in order. You draw; AI comes last.
@@ -275,23 +274,8 @@ export default function Landing() {
         {/* Pricing preview */}
         <section className="border-t border-ink/5">
           <div className="mx-auto w-full max-w-6xl px-4 py-20 sm:px-6">
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <SectionHead eyebrow="Start free" title="Pricing" lead="Start on Starter for free. Paid plans are not on sale yet." />
-              <Link to="/pricing" className="font-mono text-xs uppercase tracking-[0.14em] text-ember-soft underline-offset-4 hover:text-ember hover:underline">
-                Compare plans →
-              </Link>
-            </div>
-            <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {PLANS.map((plan) => (
-                <PricingCard
-                  key={plan.id}
-                  plan={plan}
-                  cycle="monthly"
-                  compact
-                  onSelect={() => navigate(startTarget)}
-                />
-              ))}
-            </div>
+            <SectionHead eyebrow="Start free" title="Pricing" lead="Everything is free during the beta." />
+            <div className="mt-10"><PricingCard onStart={() => navigate(startTarget)} /></div>
           </div>
         </section>
 

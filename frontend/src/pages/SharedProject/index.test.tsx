@@ -11,6 +11,7 @@ vi.mock('../../services/project.service', () => ({
   },
 }))
 
+vi.mock('../../utils/graphics', () => ({ graphicsLevel: () => 'good' }))
 vi.mock('../../components/canvas/Canvas3D', () => ({
   Canvas3D: ({ readOnly }: { readOnly?: boolean }) => (
     <div data-testid="shared-canvas">{readOnly ? 'read-only' : 'editable'}</div>
@@ -46,7 +47,7 @@ describe('SharedProjectPage', () => {
 
     expect(await screen.findByText('Shared Concept')).toBeInTheDocument()
     expect(screen.getByText('Read-only saved layout')).toBeInTheDocument()
-    expect(screen.getByTestId('shared-canvas')).toHaveTextContent('read-only')
+    expect(await screen.findByTestId('shared-canvas')).toHaveTextContent('read-only')
     expect(projectService.getShared).toHaveBeenCalledWith('public-token')
   })
 

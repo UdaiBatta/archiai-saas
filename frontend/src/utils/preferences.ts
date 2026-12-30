@@ -1,3 +1,5 @@
+import { graphicsLevel } from './graphics'
+
 // Per-user app preferences, kept in this browser's localStorage. Only
 // preferences that something actually reads belong here.
 export interface Preferences {
@@ -5,9 +7,15 @@ export interface Preferences {
   snapToGrid: boolean
   /** Turn off interface animations and transitions. */
   reduceMotion: boolean
+  /** Draw plans without 3D graphics. Unset: decided by what this computer can draw. */
+  lightDrawing?: boolean
 }
 
 export const DEFAULT_PREFERENCES: Preferences = { snapToGrid: false, reduceMotion: false }
+
+/** Whether plans are drawn as light 2D drawings for this user on this computer. */
+export const usesLightDrawing = (userId: string | undefined): boolean =>
+  loadPreferences(userId).lightDrawing ?? graphicsLevel() !== 'good'
 
 const key = (userId: string) => `archiai:prefs:${userId}`
 

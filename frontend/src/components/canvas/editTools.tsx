@@ -7,7 +7,7 @@ import {
   type CanvasObjectType,
   type ComponentDefinition,
 } from '../../store/componentRegistry'
-import { dragToPlace } from './PlacementGhost'
+import { dragToPlace } from './placementDrag'
 
 const ICONS: Record<string, JSX.Element> = {
   room: (

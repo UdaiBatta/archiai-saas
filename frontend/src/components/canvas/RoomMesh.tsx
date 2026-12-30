@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { Edges, Html } from '@react-three/drei'
 import { useThree, type ThreeEvent } from '@react-three/fiber'
 import type { MutableRefObject, RefObject } from 'react'
+import { cloneRoom, movedTo } from './topViewModel'
 import { useWallLineDrag } from './useWallLineDrag'
 import * as THREE from 'three'
 import { CanvasHistorySnapshot, CanvasViewMode, Room, useCanvasStore } from '../../store/canvasStore'
@@ -52,25 +53,6 @@ interface PendingMove {
   plane: THREE.Plane
   offset: { x: number; z: number }
   moving: boolean
-}
-
-function cloneRoomForInteraction(room: Room): Room {
-  return {
-    ...room,
-    position: { ...room.position },
-    size: { ...room.size },
-    rotation: { ...room.rotation },
-    polygonVertices: room.polygonVertices?.map((vertex) => ({ ...vertex })),
-  }
-}
-
-/** Position (and a polygon room's outline, which is absolute) of `room` moved to `position`. */
-function movedTo(room: Room, position: Room['position']): Partial<Room> {
-  const dx = position.x - room.position.x
-  const dz = position.z - room.position.z
-  return room.polygonVertices
-    ? { position, polygonVertices: room.polygonVertices.map((v) => ({ x: v.x + dx, z: v.z + dz })) }
-    : { position }
 }
 
 /** Edge lines of a w x h x d box, rebuilt only when the size changes and
@@ -234,7 +216,7 @@ export function RoomMesh({
     pendingMoveRef.current = {
       pointerId: event.pointerId,
       startScreen: { x: event.clientX, y: event.clientY },
-      startRoom: cloneRoomForInteraction(room),
+      startRoom: cloneRoom(room),
       historySnapshot: useCanvasStore.getState().createHistorySnapshot(),
       plane,
       offset: {

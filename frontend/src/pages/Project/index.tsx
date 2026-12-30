@@ -3,7 +3,8 @@ import axios from 'axios'
 import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
 import projectService, { Project } from '../../services/project.service'
-import { Canvas3D } from '../../components/canvas/Canvas3D'
+import { PageMessage } from '../../components/ui/PageMessage'
+import { PlanCanvas, preloadCanvas3D } from '../../components/canvas/PlanCanvas'
 import { ZoningView } from '../../components/canvas/ZoningView'
 import { RoomGraphView } from '../../components/canvas/RoomGraphView'
 import { RightPanel } from '../../components/canvas/RightPanel'
@@ -27,10 +28,11 @@ import { extractBrief, generateMvpLayout } from '../../services/mvp.service'
 import { generateResponseToCanvas } from '../../services/mvpLayoutAdapter'
 import {
   reviewWithOverrides,
+  withDrawnPlot,
   type GenerationOverrides,
 } from '../../services/mvpGenerationPolicy'
 import { useCanvasStore, type CanvasViewMode } from '../../store/canvasStore'
-import { loadPreferences } from '../../utils/preferences'
+import { loadPreferences, usesLightDrawing } from '../../utils/preferences'
 import { layoutPngDataUrl, layoutThumbnailDataUrl } from '../../components/canvas/LayoutThumbnail'
 import { VersionHistoryDrawer } from '../../components/canvas/VersionHistoryDrawer'
 import { ActivityDrawer } from '../../components/canvas/ActivityDrawer'
@@ -42,7 +44,7 @@ import { LayoutOptionsDialog } from '../../components/canvas/LayoutOptionsDialog
 import { SaveConflictBanner } from '../../components/canvas/SaveConflictBanner'
 import { DEFAULT_LAYOUT_PRESET } from '../../components/canvas/modelView'
 import type { CanvasLayout } from '../../store/canvasStore'
-import type { ExtractResponse } from '../../types/contracts'
+import type { ExtractResponse, RequirementsSpec } from '../../types/contracts'
 
 // The card preview is drawn from the plan data. A screenshot of the first
 // <canvas> came out black whenever the 2D (SVG) view was the one on screen.
@@ -294,6 +296,7 @@ function ProjectEditor() {
   // A project started blank (New project ▸ plot only) has its plot but no
   // rooms yet: it opens the editor, not the brief step.
   const plotFootprint = useCanvasStore((s) => (s.layoutMetadata.pipeline === 'mvp' ? s.floors[0]?.footprint : undefined))
+  const plotFacing = useCanvasStore((s) => (s.layoutMetadata.mvpRequirements as RequirementsSpec | undefined)?.facing)
   const hasPlan = roomCount > 0 || plotFootprint !== undefined
   const selectedId = useCanvasStore((s) => s.selectedId)
   const activityCount = useCanvasStore((s) => s.activityLog.length)
@@ -350,7 +353,7 @@ function ProjectEditor() {
     try {
       const result = await extractBrief(sourcePrompt, controller.signal)
       if (controller.signal.aborted) return
-      setBriefReview(reviewWithOverrides(result, currentGenerationOverrides()))
+      setBriefReview(reviewWithOverrides(withDrawnPlot(result, plotFootprint, plotFacing), currentGenerationOverrides()))
       setReviewPrompt(sourcePrompt)
     } catch (err) {
       // A user cancel is not an error — the brief review just never opens.
@@ -358,7 +361,7 @@ function ProjectEditor() {
         setGenerateError(
           getApiErrorMessage(
             err,
-            'I could not understand that brief. Check the AI provider configuration, then try again.',
+            'Could not read that description. Please try again.',
           ),
         )
       }
@@ -608,13 +611,22 @@ function ProjectEditor() {
     }
   }, [id, navigate, loadLayout, clearLayout, loadAttempt])
 
+  // Nothing drawn yet: fetch the 3D view while the brief is being written.
+  useEffect(() => {
+    if (!loading && !hasPlan && !usesLightDrawing(user?.id)) preloadCanvas3D()
+  }, [loading, hasPlan, user?.id])
+
   // Adopt ?view= from the URL (initial load, back/forward navigation).
   useEffect(() => {
-    const mode = searchParams.get('stage') === 'model' ? '3d' : VIEW_PARAM_TO_MODE[searchParams.get('view') ?? '']
+    const view = searchParams.get('view')
+    const mode = searchParams.get('stage') === 'model' ? '3d'
+      // No view asked for: a light computer opens on the plan drawing.
+      : view === null && usesLightDrawing(user?.id) ? 'floor_plan'
+      : VIEW_PARAM_TO_MODE[view ?? '']
     if (mode && mode !== useCanvasStore.getState().viewMode) {
       useCanvasStore.getState().setViewMode(mode)
     }
-  }, [searchParams])
+  }, [searchParams, user?.id])
 
   // Reflect the live view into the URL. Reads the store directly so the
   // adoption effect above (same commit) can't be overwritten by a stale
@@ -747,25 +759,25 @@ function ProjectEditor() {
     }
   }
 
-  if (loading) {
-    return (
-      <div className="flex h-screen items-center justify-center">
-        <p className="text-muted-light">Loading...</p>
-      </div>
-    )
+  const editBrief = () => {
+    // Start from the brief this plan was made from.
+    const saved = useCanvasStore.getState().layoutMetadata.prompt
+    if (!prompt.trim() && typeof saved === 'string') setPrompt(saved)
+    setGenerateError(null)
+    setEditingBrief(true)
   }
+
+  if (loading) return <PageMessage>Opening the project…</PageMessage>
 
   if (error) {
     return (
-      <div className="flex h-screen items-center justify-center">
-        <div role="alert" className="max-w-sm px-6 text-center">
-          <p className="text-sm text-ink">{error}</p>
-          <div className="mt-4 flex justify-center gap-2">
-            <button type="button" onClick={() => setLoadAttempt((n) => n + 1)} className="rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-graphite-950 hover:bg-accent-bright">Try again</button>
-            <button type="button" onClick={() => navigate('/projects')} className="rounded-lg border border-ink/15 px-4 py-2 text-xs text-ink hover:border-ink/30">All projects</button>
-          </div>
+      <PageMessage alert>
+        <p className="text-ink">{error}</p>
+        <div className="mt-4 flex justify-center gap-2">
+          <button type="button" onClick={() => setLoadAttempt((n) => n + 1)} className="rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-graphite-950 hover:bg-accent-bright">Try again</button>
+          <button type="button" onClick={() => navigate('/projects')} className="rounded-lg border border-ink/15 px-4 py-2 text-xs text-ink hover:border-ink/30">All projects</button>
         </div>
-      </div>
+      </PageMessage>
     )
   }
 
@@ -779,17 +791,11 @@ function ProjectEditor() {
         {/* Canvas + Inspector row */}
         <div className="flex-1 flex overflow-hidden">
           <div className="relative h-full min-w-0 flex-1">
-            {!hasPlan ? <><Canvas3D className="h-full" readOnly briefBackground /><div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_45%,rgba(25,27,32,0.75)_0%,rgba(25,27,32,0.1)_70%)]" /></> :
+            {!hasPlan ? <div className="drawing-grid h-full" /> :
             viewMode === '3d' || viewMode === 'floor_plan' ? (
-              // The plan tab is the 3D Top view (Canvas3D maps floor_plan to Top).
-              <Canvas3D className="h-full" readOnly={generating} modelStage={modelStage} initialPreset={lensExitPreset} dock={!editingBrief} />
+              <PlanCanvas className="h-full" readOnly={generating} modelStage={modelStage} initialPreset={lensExitPreset} dock={!editingBrief} />
             ) : (
               <>
-                {/* Hidden WebGL canvas keeps the thumbnail/PNG/PDF capture
-                    path alive while an SVG lens (zoning/graph) is on. */}
-                <div className="pointer-events-none invisible absolute inset-0" aria-hidden="true">
-                  <Canvas3D className="h-full" readOnly />
-                </div>
                 {viewMode === 'zoning' && <ZoningView className="h-full" />}
                 {viewMode === 'graph' && <RoomGraphView className="h-full" />}
                 {!editingBrief && <EditorDock
@@ -846,13 +852,7 @@ function ProjectEditor() {
                 onDelete: handleDelete,
                 onHistory: () => setHistoryOpen(true),
                 onActivity: () => setActivityOpen(true),
-                onEditBrief: () => {
-                  // Start from the brief this plan was made from.
-                  const saved = useCanvasStore.getState().layoutMetadata.prompt
-                  if (!prompt.trim() && typeof saved === 'string') setPrompt(saved)
-                  setGenerateError(null)
-                  setEditingBrief(true)
-                },
+                onEditBrief: editBrief,
                 onOptions: () => setOptionsOpen(true),
                 optionCount: modelStage ? 0 : alternatives.length,
                 activeOption,
@@ -932,6 +932,7 @@ function ProjectEditor() {
 
             {(!hasPlan || editingBrief) && <CommandBar
               onBackToPlan={hasPlan ? () => setEditingBrief(false) : undefined}
+              firstPlan={roomCount === 0}
               showParams={showParams}
               setShowParams={setShowParams}
               plotWidthM={plotWidthM}
@@ -957,9 +958,10 @@ function ProjectEditor() {
             />}
 
             {hasPlan && roomCount === 0 && !editingBrief && plotFootprint && (
-              <div role="status" className="pointer-events-none absolute left-1/2 top-28 z-20 w-[min(26rem,calc(100%-2rem))] -translate-x-1/2 rounded-xl border border-ink/10 bg-graphite-800/95 px-4 py-3 text-xs leading-relaxed text-muted shadow-lg backdrop-blur">
+              <div role="status" className="pointer-events-none absolute left-3 top-40 z-20 w-60 rounded-xl motion-safe:animate-page-in border border-ink/10 bg-graphite-800/95 px-4 py-3 text-xs leading-relaxed text-muted shadow-lg backdrop-blur">
                 <p className="text-sm font-semibold text-ink">Your {plotFootprint.w} × {plotFootprint.d} m plot is ready</p>
                 <p className="mt-1">Choose <span className="text-ink">+ Add a room</span> in the panel, then click on the plot. Drag rooms against each other: walls, doors and windows build themselves where they meet.</p>
+                <button type="button" onClick={editBrief} className="pointer-events-auto mt-2 text-left font-semibold text-accent-bright hover:underline">Or describe the home and get a first plan</button>
               </div>
             )}
             {hasPlan && <BottomStatusBar />}

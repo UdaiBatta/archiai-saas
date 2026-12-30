@@ -55,6 +55,25 @@ export function applyGenerationOverrides(
   }
 }
 
+/** What the brief leaves open is taken from the plot already in the editor. */
+export function withDrawnPlot(
+  review: ExtractResponse,
+  plot: { w: number; d: number } | undefined,
+  facing: Facing | null | undefined,
+): ExtractResponse {
+  const requirements = { ...review.requirements }
+  const understood = [...review.understood_summary]
+  if (plot && requirements.plot.width_m === null && requirements.plot.depth_m === null) {
+    requirements.plot = { ...requirements.plot, width_m: plot.w, depth_m: plot.d }
+    understood.push(`Plot: ${plot.w} × ${plot.d} m`)
+  }
+  if (facing && requirements.facing === null) {
+    requirements.facing = facing
+    understood.push(`Entry faces ${facing}`)
+  }
+  return { ...review, requirements, understood_summary: understood }
+}
+
 export function reviewWithOverrides(
   review: ExtractResponse,
   overrides: GenerationOverrides,

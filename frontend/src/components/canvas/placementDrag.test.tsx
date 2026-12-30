@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { useCanvasStore } from '../../store/canvasStore'
-import { dragToPlace, usePlacementDrag } from './PlacementGhost'
+import { dragToPlace, usePlacementDrag } from './placementDrag'
 
 beforeEach(() => {
   useCanvasStore.setState({ placementMode: null })

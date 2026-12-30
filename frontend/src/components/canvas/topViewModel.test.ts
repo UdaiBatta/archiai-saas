@@ -5,6 +5,7 @@ import { resizeRoomFromPlanHandle } from './plan2dGeometry'
 import {
   cloneRoom,
   dimensionStrings,
+  openingSymbol,
   planEditPatch,
   planHandlePoints,
   roomLabelLayout,
@@ -178,5 +179,13 @@ describe('planEditPatch', () => {
     })
     const inserted = { ...polygon, polygonVertices: [{ x: 2, z: 2 }, { x: 4, z: 2 }, { x: 6, z: 2 }, { x: 6, z: 6 }, { x: 2, z: 6 }] }
     expect(planEditPatch(polygon, inserted)?.polygonVertices).toHaveLength(5)
+  })
+})
+
+describe('openingSymbol', () => {
+  it('spans the wall the opening is in, whichever way the wall runs', () => {
+    const rotation = { x: 0, y: 0, z: 0 }
+    expect(openingSymbol({ size: { w: 0.9, h: 2.1, d: 0.15 }, rotation })).toEqual({ span: 0.9, depth: 0.15, turnDeg: 0 })
+    expect(openingSymbol({ size: { w: 0.15, h: 2.1, d: 0.9 }, rotation })).toEqual({ span: 0.9, depth: 0.15, turnDeg: 90 })
   })
 })

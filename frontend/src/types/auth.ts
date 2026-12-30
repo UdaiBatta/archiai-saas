@@ -3,6 +3,8 @@ export interface UserOut {
   name: string
   email: string
   is_admin?: boolean
+  /** False for an account that has only signed in with Google. */
+  has_password?: boolean
   created_at: string
 }
 

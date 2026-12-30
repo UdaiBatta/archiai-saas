@@ -23,6 +23,7 @@ vi.mock('../../hooks/useAuth', () => ({
   }),
 }))
 
+vi.mock('../../utils/graphics', () => ({ graphicsLevel: () => 'good' }))
 vi.mock('../../components/canvas/Canvas3D', () => ({ Canvas3D: () => null }))
 vi.mock('../../components/canvas/Inspector', () => ({
   InspectorProperties: ({ room }: { room: { label: string } }) => (
@@ -124,7 +125,7 @@ const DRAFT_FIXTURE = {
 
 function renderProjectPage() {
   return render(
-    <MemoryRouter initialEntries={['/projects/p1']}>
+    <MemoryRouter useTransitions={false} initialEntries={['/projects/p1']}>
       <Routes>
         <Route path="/projects/:id" element={<ProjectPage />} />
       </Routes>
@@ -403,7 +404,7 @@ describe('ProjectPage generation flow', () => {
       throw new Error('unexpected POST ' + url)
     })
     render(
-      <MemoryRouter initialEntries={[{ pathname: '/projects/p1', state: { initialPrompt: 'apartment with a bedroom', review: true } }]}>
+      <MemoryRouter useTransitions={false} initialEntries={[{ pathname: '/projects/p1', state: { initialPrompt: 'apartment with a bedroom', review: true } }]}>
         <Routes>
           <Route path="/projects/:id" element={<ProjectPage />} />
         </Routes>

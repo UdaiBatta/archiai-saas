@@ -91,6 +91,7 @@ export function derivePlanBounds(footprint: PlanBounds | undefined, rooms: Room[
   }
 }
 
+/** The plan point under a screen point, also beside the fitted view box. */
 export function clientPointToPlan(
   clientX: number,
   clientY: number,
@@ -98,11 +99,9 @@ export function clientPointToPlan(
   viewBox: PlanBounds,
 ): PlanPoint {
   const viewport = planViewportMetrics(rect, viewBox)
-  const localX = Math.min(viewport.width, Math.max(0, clientX - viewport.left))
-  const localY = Math.min(viewport.height, Math.max(0, clientY - viewport.top))
   return {
-    x: viewBox.x + localX / viewport.scale,
-    z: viewBox.z + localY / viewport.scale,
+    x: viewBox.x + (clientX - viewport.left) / viewport.scale,
+    z: viewBox.z + (clientY - viewport.top) / viewport.scale,
   }
 }
 

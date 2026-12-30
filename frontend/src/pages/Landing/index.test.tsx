@@ -76,12 +76,9 @@ describe('Landing page', () => {
     expect(screen.getByRole('link', { name: 'Your projects' })).toHaveAttribute('href', '/projects')
   })
 
-  it('starts Starter from the pricing preview and keeps unreleased plans disabled', async () => {
+  it('starts the free beta from the pricing preview', async () => {
     renderLanding()
     const user = userEvent.setup()
-    for (const button of screen.getAllByRole('button', { name: 'Coming soon' })) {
-      expect(button).toBeDisabled()
-    }
     await user.click(screen.getByRole('button', { name: 'Start free' }))
     expect(screen.getByText('at:/register')).toBeInTheDocument()
   })

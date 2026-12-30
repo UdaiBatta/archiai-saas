@@ -28,7 +28,7 @@ export default function WorkspacesPage() {
   return (
     <div className="flex h-screen bg-surface">
       <Sidebar userName={user?.name} userEmail={user?.email} onLogout={logOut} />
-      <main className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
+      <main className="motion-safe:animate-page-in min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold text-ink">Workspaces</h1>

@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useParams } from 'react-router-dom'
 
-import { Canvas3D } from '../../components/canvas/Canvas3D'
+import { PlanCanvas } from '../../components/canvas/PlanCanvas'
+import { PageMessage } from '../../components/ui/PageMessage'
 import projectService, { SharedProject } from '../../services/project.service'
 import { getApiErrorMessage } from '../../services/apiError'
 import { useCanvasStore } from '../../store/canvasStore'
+import { usesLightDrawing } from '../../utils/preferences'
 
 export default function SharedProjectPage() {
   const { token } = useParams<{ token: string }>()
@@ -31,6 +33,8 @@ export default function SharedProjectPage() {
         setSharedProject(result)
         if (result.layout) loadLayout(result.layout)
         else clearLayout()
+        // A light computer opens on the plan drawing, unless the link names a view.
+        if (!viewId && usesLightDrawing(undefined)) useCanvasStore.getState().setViewMode('floor_plan')
         setLoading(false)
       })
       .catch((err) => {
@@ -43,10 +47,10 @@ export default function SharedProjectPage() {
       active = false
       clearLayout()
     }
-  }, [token, loadLayout, clearLayout])
+  }, [token, viewId, loadLayout, clearLayout])
 
   if (loading) {
-    return <div className="flex min-h-screen items-center justify-center text-sm text-muted-light">Loading shared project...</div>
+    return <PageMessage>Loading the project…</PageMessage>
   }
 
   if (error || !sharedProject) {
@@ -79,7 +83,7 @@ export default function SharedProjectPage() {
 
       <section className="min-h-0 flex-1">
         {sharedProject.layout ? (
-          <Canvas3D className="h-full" readOnly initialViewId={viewId} />
+          <PlanCanvas className="h-full" readOnly initialViewId={viewId} />
         ) : (
           <div className="flex h-full items-center justify-center text-sm text-muted-light">
             This project does not have a saved layout yet.

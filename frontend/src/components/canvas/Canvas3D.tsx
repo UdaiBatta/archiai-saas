@@ -19,6 +19,7 @@ import { useCanvasKeyboardShortcuts } from './useCanvasKeyboardShortcuts'
 import { shouldRenderCanvasObject } from './canvasObjectVisibility'
 import { EDITOR_PALETTE } from './editorPalette'
 import { hardViolationRoomIds, parseMvpQuality } from './qualityModel'
+import { graphicsLevel } from '../../utils/graphics'
 import * as THREE from 'three'
 import { BLOCK_COLORS, DEFAULT_LAYOUT_PRESET, MODEL_COLORS, PERSPECTIVE_FOV, floorDisplay, type CameraPreset } from './modelView'
 import { blocksActive, useViewStyle } from './viewStyleStore'
@@ -56,11 +57,10 @@ const segmentClass = (active: boolean) =>
     active ? 'bg-accent text-graphite-950' : 'text-muted hover:bg-ink/10 hover:text-ink'
   }`
 
-interface Canvas3DProps {
+export interface Canvas3DProps {
   className?: string
   readOnly?: boolean
   modelStage?: boolean
-  briefBackground?: boolean
   /** Camera to open the 3D view with (e.g. Axo chosen from a lens). */
   initialPreset?: Exclude<CameraPreset, 'top'>
   /** False while something (e.g. the brief editor) covers the canvas. */
@@ -69,15 +69,15 @@ interface Canvas3DProps {
   initialViewId?: string
 }
 
-export function Canvas3D({ className, readOnly = false, modelStage = false, briefBackground = false, initialPreset = DEFAULT_LAYOUT_PRESET, dock = true, initialViewId }: Canvas3DProps) {
+export function Canvas3D({ className, readOnly = false, modelStage = false, initialPreset = DEFAULT_LAYOUT_PRESET, dock = true, initialViewId }: Canvas3DProps) {
   const orbitRef = useRef<{ enabled: boolean }>(null)
   const rooms = useCanvasStore((s) => s.rooms)
   const selectedFloor = useCanvasStore((s) => s.selectedFloor)
   const storedViewMode = useCanvasStore((s) => s.viewMode)
   const setViewMode = useCanvasStore((s) => s.setViewMode)
   // The plan tab *is* the 3D Top view: floor_plan in the store <=> Top here.
-  const planLens = !briefBackground && storedViewMode === 'floor_plan'
-  const viewMode = briefBackground || planLens ? '3d' : storedViewMode
+  const planLens = storedViewMode === 'floor_plan'
+  const viewMode = planLens ? '3d' : storedViewMode
   const mvpQuality = useCanvasStore((s) => s.layoutMetadata.mvpQuality)
   const mvpFootprint = useCanvasStore((s) => s.layoutMetadata.mvpFootprint)
   const clipboardMessage = useCanvasStore((s) => s.clipboardMessage)
@@ -121,9 +121,8 @@ export function Canvas3D({ className, readOnly = false, modelStage = false, brie
     restoreView(view)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the plan with its views is in
   }, [initialViewId, hasSavedViews])
-  // Architectural site presentation for the real 3D view (not the hidden
-  // capture canvas behind the plan lenses, nor the empty-brief backdrop).
-  const studio = viewMode === '3d' && !briefBackground
+  // Architectural site presentation for the real 3D view.
+  const studio = viewMode === '3d'
   const topView = studio && preset === 'top'
   // Block planning (plan 005) while laying out; the white model in the model
   // stage and whenever the sun studies need the real full-height building.
@@ -218,6 +217,8 @@ export function Canvas3D({ className, readOnly = false, modelStage = false, brie
     ? `linear-gradient(180deg, #dde3ea 0%, ${MODEL_COLORS.sky} 55%, ${MODEL_COLORS.sky} 100%)`
     : `radial-gradient(circle at 50% 10%, ${EDITOR_PALETTE.workspaceHighlight} 0%, ${EDITOR_PALETTE.workspaceStart} 48%, ${EDITOR_PALETTE.workspaceEnd} 100%)`
 
+  // No shadows and plain resolution where the graphics are weak.
+  const weak = graphicsLevel() !== 'good'
   useCanvasKeyboardShortcuts({ disabled: readOnly })
 
   useEffect(() => {
@@ -235,15 +236,15 @@ export function Canvas3D({ className, readOnly = false, modelStage = false, brie
       <Canvas
         key={`${viewMode}:${modelStage}`}
         frameloop="demand"
-        shadows={viewMode === '3d' ? 'percentage' : false}
+        shadows={viewMode === '3d' && !weak ? 'percentage' : false}
         // 2x on a hi-DPI laptop screen is ~1.8x the pixels of 1.5x for little visible gain.
-        dpr={[1, 1.5]}
+        dpr={weak ? 1 : [1, 1.5]}
         // Drop to half resolution while moving (see PauseWhileMoving).
         performance={{ min: 0.5 }}
         camera={camera}
         // The studio composer multisamples itself; canvas MSAA there only
         // costs fill rate (~25-40% of the frame) for a full-screen blit.
-        gl={{ preserveDrawingBuffer: true, antialias: !studio }}
+        gl={{ antialias: !studio }}
         onPointerMissed={
           readOnly
             ? undefined

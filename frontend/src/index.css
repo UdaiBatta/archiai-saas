@@ -5,6 +5,8 @@
 @layer base {
   body {
     @apply bg-surface text-ink antialiased;
+    /* Pages slide in from the side; that must not flash a scrollbar. */
+    overflow-x: clip;
   }
 
   ::selection {
@@ -84,5 +86,14 @@
   }
   .matte-slider input[type='range']:focus-visible::-moz-range-thumb {
     box-shadow: 0 0 0 4px theme('colors.accent.soft');
+  }
+
+  /* Empty drawing sheet behind the brief: a faint grid, no graphics card needed. */
+  .drawing-grid {
+    background:
+      radial-gradient(ellipse at 50% 45%, theme('colors.graphite.900') 0%, transparent 70%),
+      linear-gradient(theme('colors.graphite.700') 1px, transparent 1px) 0 0 / 40px 40px,
+      linear-gradient(90deg, theme('colors.graphite.700') 1px, transparent 1px) 0 0 / 40px 40px,
+      theme('colors.graphite.900');
   }
 }

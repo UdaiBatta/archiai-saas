@@ -35,7 +35,10 @@ export default function ProjectsPage() {
   const [actionError, setActionError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
 
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
+    setLoading(true)
+    setError(null)
     projectService
       .list()
       .then((data) => {
@@ -44,7 +47,7 @@ export default function ProjectsPage() {
       })
       .catch((err) => setError(getApiErrorMessage(err, 'Failed to load projects')))
       .finally(() => setLoading(false))
-  }, [])
+  }, [attempt])
 
   const handleDuplicate = async (project: Project) => {
     setActionError(null)
@@ -70,7 +73,7 @@ export default function ProjectsPage() {
         projectCount={loading ? undefined : projects.length}
       />
 
-      <main className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-8">
+      <main className="motion-safe:animate-page-in min-w-0 flex-1 overflow-y-auto p-4 sm:p-8">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-3xl font-black uppercase leading-none tracking-tight text-ink" style={{ fontStretch: '125%' }}>Your projects</h1>
           <div className="flex items-center gap-2">
@@ -99,13 +102,16 @@ export default function ProjectsPage() {
             <SkeletonCard />
           </div>
         ) : error ? (
-          <p role="alert" className="rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">{error}</p>
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
+            <p>{error}</p>
+            <button type="button" onClick={() => setAttempt((n) => n + 1)} className="rounded-lg border border-ink/15 px-3 py-1.5 text-xs font-semibold text-ink hover:border-ink/30">Try again</button>
+          </div>
         ) : projects.length === 0 ? (
           <section className="mx-auto mt-16 max-w-md text-center">
             <h2 className="text-lg font-bold text-ink">Start your first project</h2>
             <p className="mt-2 text-sm text-muted">
-              Describe the home you want: the plot, which way it faces, and the rooms. You’ll check what was
-              understood before any plan is drawn.
+              Give the plot’s size and the side the road is on. Then draw the rooms yourself, or describe the home
+              and get a first plan to change.
             </p>
             <Link to="/projects/new" className={`mt-5 inline-block ${newProjectClass}`}>Start your first project</Link>
           </section>
@@ -113,13 +119,15 @@ export default function ProjectsPage() {
           <p className="text-sm text-muted-light">No projects match “{search}”.</p>
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {visible.map((project) => (
+            {visible.map((project, i) => (
+              // One after another, but never a long wait for the last ones.
+              <div key={project.id} className="motion-safe:animate-fade-up" style={{ animationDelay: `${Math.min(i, 8) * 45}ms` }}>
               <ProjectCard
-                key={project.id}
                 project={project}
                 onClick={() => navigate(`/projects/${project.id}`)}
                 onDuplicate={() => handleDuplicate(project)}
               />
+              </div>
             ))}
           </div>
         )}

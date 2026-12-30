@@ -5,13 +5,13 @@ import { Check, Eye, EyeOff, Lock } from 'lucide-react'
 import { Sidebar } from '@/components/layout/Sidebar'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
-import { PLANS } from '@/constants/plans'
+import { BETA_PLAN } from '@/constants/plans'
 import { useAuth } from '@/hooks/useAuth'
 import { useHashScroll } from '@/hooks/useHashScroll'
-import api from '@/services/api'
 import { getApiErrorMessage } from '@/services/apiError'
 import { authService } from '@/services/auth.service'
 import { useAuthStore } from '@/store/authStore'
+import { graphicsLevel } from '@/utils/graphics'
 import { loadPreferences, savePreferences, type Preferences } from '@/utils/preferences'
 
 const SECTIONS = [
@@ -144,6 +144,8 @@ function PasswordInput({ label, value, onChange, autoComplete }: {
 }
 
 function SecuritySection() {
+  // Signed up with Google: there is no current password to ask for yet.
+  const hasPassword = useAuthStore((s) => s.user?.has_password !== false)
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
   const [saving, setSaving] = useState(false)
@@ -160,7 +162,7 @@ function SecuritySection() {
       await authService.changePassword({ current_password: current, new_password: next })
       setCurrent('')
       setNext('')
-      setOk('Password changed. Other devices were signed out.')
+      setOk('Password saved. Other devices were signed out.')
     } catch (err) {
       setError(getApiErrorMessage(err, 'Could not change your password'))
     } finally {
@@ -176,11 +178,13 @@ function SecuritySection() {
   return (
     <Section id="security">
       <form onSubmit={submit} className="flex flex-col gap-5">
-        <PasswordInput label="Current password" value={current} onChange={edit(setCurrent)} autoComplete="current-password" />
+        {hasPassword
+          ? <PasswordInput label="Current password" value={current} onChange={edit(setCurrent)} autoComplete="current-password" />
+          : <p className="text-sm text-muted">You sign in with Google. Add a password if you also want to sign in with your email.</p>}
         <PasswordInput label="New password" value={next} onChange={edit(setNext)} autoComplete="new-password" />
         <p className="-mt-3 text-xs text-muted-light">At least 8 characters.</p>
         <div className="flex flex-wrap items-center gap-4">
-          <Button type="submit" loading={saving} disabled={!current || !next}>Change password</Button>
+          <Button type="submit" loading={saving} disabled={(hasPassword && !current) || !next}>{hasPassword ? 'Change password' : 'Add password'}</Button>
           <Status error={error} ok={ok} />
         </div>
       </form>
@@ -231,6 +235,7 @@ function PreferencesSection() {
       <div className="divide-y divide-ink/10">
         <Switch label="Snap to grid" hint="Grid snapping is on when you open a project." checked={prefs.snapToGrid} onChange={(v) => update({ snapToGrid: v })} />
         <Switch label="Reduce motion" hint="Turn off interface animations and transitions." checked={prefs.reduceMotion} onChange={(v) => update({ reduceMotion: v })} />
+        <Switch label="Light drawing mode" hint="Draw plans in 2D without the graphics card. Best for older or slower computers." checked={prefs.lightDrawing ?? graphicsLevel() !== 'good'} onChange={(v) => update({ lightDrawing: v })} />
       </div>
       <p className="mt-2 text-xs text-muted-light">Saved automatically in this browser.</p>
     </Section>
@@ -238,18 +243,6 @@ function PreferencesSection() {
 }
 
 function PlanSection() {
-  const [planCode, setPlanCode] = useState<string | null>(null)
-
-  useEffect(() => {
-    api
-      .get<{ plan_code: string }>('/api/billing/subscription')
-      .then((r) => setPlanCode(r.data.plan_code))
-      .catch(() => setPlanCode('free'))
-  }, [])
-
-  // The billing API calls the free tier "free"; the catalogue calls it Starter.
-  const plan = PLANS.find((p) => p.id === planCode) ?? PLANS[0]
-
   return (
     <Section id="plan">
       <div className="rounded-xl border border-ink/10 bg-graphite-900 p-5">
@@ -257,26 +250,20 @@ function PlanSection() {
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-light">Current plan</p>
             <p className="mt-1 text-xl font-black text-ink" style={{ fontStretch: '125%' }}>
-              {planCode ? plan.name : '…'}
+              {BETA_PLAN.name}
             </p>
-            <p className="text-sm text-muted">{plan.tagline}</p>
+            <p className="text-sm text-muted">{BETA_PLAN.tagline}</p>
           </div>
           <span className="rounded-full bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent-bright">Active</span>
         </div>
         <ul className="mt-4 grid gap-2 text-sm text-ink/90 sm:grid-cols-2">
-          {plan.features.map((feature) => (
+          {BETA_PLAN.features.map((feature) => (
             <li key={feature} className="flex items-center gap-2">
               <Check size={14} className="flex-shrink-0 text-ok" aria-hidden="true" />
               {feature}
             </li>
           ))}
         </ul>
-        <Link
-          to="/pricing"
-          className="mt-5 inline-flex items-center rounded-full border border-ink/15 bg-ink/5 px-4 py-1.5 text-sm font-semibold text-ink transition-colors hover:bg-ink/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
-        >
-          View plans
-        </Link>
       </div>
     </Section>
   )
@@ -329,7 +316,7 @@ export default function SettingsPage() {
   return (
     <div className="flex h-screen bg-surface">
       <Sidebar userName={user?.name} userEmail={user?.email} onLogout={logOut} />
-      <main ref={mainRef} className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-8">
+      <main ref={mainRef} className="motion-safe:animate-page-in min-w-0 flex-1 overflow-y-auto p-4 sm:p-8">
         <header className="mb-8 border-b border-ink/10 pb-6">
           <h1 className="text-2xl font-black sm:text-3xl uppercase leading-none tracking-tight text-ink" style={{ fontStretch: '125%' }}>Settings</h1>
           <p className="mt-2 text-sm text-muted">Manage your profile, password, preferences and plan.</p>

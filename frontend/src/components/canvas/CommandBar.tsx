@@ -10,6 +10,8 @@ type GenerationStage = 'idle' | 'extracting' | 'generating'
 interface CommandBarProps {
   /** Shown when a plan already exists: close the brief and go back to it. */
   onBackToPlan?: () => void
+  /** The plot is set but nothing is drawn on it yet. */
+  firstPlan?: boolean
   showParams: boolean
   setShowParams: (value: boolean) => void
   plotWidthM: string
@@ -68,6 +70,7 @@ function StageTracker({ stage }: { stage: GenerationStage }) {
 
 export function CommandBar({
   onBackToPlan,
+  firstPlan = false,
   showParams,
   setShowParams,
   plotWidthM,
@@ -182,11 +185,13 @@ export function CommandBar({
           <path d="M12 3l2.2 5.3L20 9l-4 3.7L17 18l-5-2.8L7 18l1-5.3L4 9l5.8-.7z" />
         </svg>
         <h1 className="text-2xl font-extrabold tracking-tight text-ink">
-          {onBackToPlan ? 'Edit the brief' : <>Let's shape your <span className="text-accent-bright">space.</span></>}
+          {onBackToPlan ? (firstPlan ? 'Describe the home' : 'Edit the brief') : <>Let's shape your <span className="text-accent-bright">space.</span></>}
         </h1>
         <p className="max-w-md text-sm leading-relaxed text-muted">
           {onBackToPlan
-            ? 'Change what you asked for, review it, and get a new plan. Your current plan stays until then.'
+            ? firstPlan
+              ? 'Say which rooms you need and what matters to you. It uses the plot you set, and you can change everything afterwards.'
+              : 'Change what you asked for, review it, and get a new plan. Your current plan stays until then.'
             : 'Start with an idea. Review the brief, shape your rooms, then bring the layout into 3D.'}
         </p>
       </div>
