@@ -1,17 +1,21 @@
+import { Suspense, lazy } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 
-import ProjectsPage from './pages/Projects'
-import NewProjectPage from './pages/NewProject'
-import ProjectPage from './pages/Project'
-import Landing from './pages/Landing'
-import Login from './pages/Login'
-import PricingPage from './pages/Pricing'
-import Register from './pages/Register'
-import SettingsPage from './pages/Settings'
-import SharedProjectPage from './pages/SharedProject'
-import WorkspacePage from './pages/Workspace'
-import WorkspacesPage from './pages/Workspaces'
+import { ErrorBoundary } from './components/ui/ErrorBoundary'
+import { PageMessage } from './components/ui/PageMessage'
 import { useAuthStore } from './store/authStore'
+
+// Each page is its own download, so signing in does not wait for the editor.
+const ProjectsPage = lazy(() => import('./pages/Projects'))
+const NewProjectPage = lazy(() => import('./pages/NewProject'))
+const ProjectPage = lazy(() => import('./pages/Project'))
+const Landing = lazy(() => import('./pages/Landing'))
+const SignIn = lazy(() => import('./pages/SignIn'))
+const PricingPage = lazy(() => import('./pages/Pricing'))
+const SettingsPage = lazy(() => import('./pages/Settings'))
+const SharedProjectPage = lazy(() => import('./pages/SharedProject'))
+const WorkspacePage = lazy(() => import('./pages/Workspace'))
+const WorkspacesPage = lazy(() => import('./pages/Workspaces'))
 
 function ProtectedRoute() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
@@ -23,16 +27,28 @@ function PublicOnlyRoute() {
   return isAuthenticated ? <Navigate to="/projects" replace /> : <Outlet />
 }
 
+const failed = (
+  <PageMessage alert>
+    <p className="text-ink">This page did not load.</p>
+    <p className="mt-1">Check your connection, then try again. Saved work is safe.</p>
+    <button type="button" onClick={() => window.location.reload()} className="mt-4 rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-graphite-950 hover:bg-accent-bright">Try again</button>
+  </PageMessage>
+)
+
 export default function App() {
   return (
-    <BrowserRouter>
+    // The editor keeps ?view= and its own view state in step, so the address must
+    // update in the same render, not in a later transition.
+    <BrowserRouter useTransitions={false}>
+      <ErrorBoundary fallback={failed}>
+      <Suspense fallback={<PageMessage>Loading…</PageMessage>}>
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/pricing" element={<PricingPage />} />
         <Route path="/share/:token" element={<SharedProjectPage />} />
         <Route element={<PublicOnlyRoute />}>
-          <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Register />} />
+          <Route path="/login" element={<SignIn />} />
+          <Route path="/register" element={<SignIn />} />
         </Route>
         <Route element={<ProtectedRoute />}>
           <Route path="/projects" element={<ProjectsPage />} />
@@ -45,6 +61,8 @@ export default function App() {
           <Route path="/settings" element={<SettingsPage />} />
         </Route>
       </Routes>
+      </Suspense>
+      </ErrorBoundary>
     </BrowserRouter>
   )
 }

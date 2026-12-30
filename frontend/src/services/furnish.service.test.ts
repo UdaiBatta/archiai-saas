@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import api from './api'
-import { furnishRooms, furnitureItemsToObjects, withWindows, currentLayoutPlan, type FurnitureItem } from './furnish.service'
+import { furnishRooms, furnitureItemsToObjects, currentLayoutPlan, type FurnitureItem } from './furnish.service'
 import { layoutPlanToCanvas } from './mvpLayoutAdapter'
 import { EXAMPLE } from '../constants/examplePlan'
 import { useCanvasStore } from '../store/canvasStore'
@@ -44,11 +44,10 @@ describe('furnitureItemsToObjects', () => {
   })
 })
 
-describe('withWindows', () => {
+describe('currentLayoutPlan windows', () => {
   it('recovers the engine windows from the canvas objects', () => {
     loadExample()
-    const { rooms, floors: canvasFloors } = useCanvasStore.getState()
-    const plan = withWindows(currentLayoutPlan()!, rooms, canvasFloors[0].footprint!)
+    const plan = currentLayoutPlan()!
     const expected = EXAMPLE.plan.windows ?? []
     expect(plan.windows).toHaveLength(expected.length)
     for (const window of expected) {
@@ -57,6 +56,14 @@ describe('withWindows', () => {
       expect(got.offset).toBeCloseTo(window.offset, 2)
       expect(got.width).toBeCloseTo(window.width, 2)
     }
+  })
+
+  it('puts a window placed by hand on the wall under it', () => {
+    loadExample()
+    const wall = currentLayoutPlan()!.walls.find((w) => w.y1 === w.y2 && w.x2 - w.x1 > 2)!
+    useCanvasStore.getState().addObjectAt('window', (wall.x1 + wall.x2) / 2, wall.y1 + 0.1)
+    const added = useCanvasStore.getState().rooms.find((o) => o.objectType === 'window' && !o.derived)!
+    expect(currentLayoutPlan()!.windows!.find((w) => w.id === added.id)?.wall_ref).toBe(wall.id)
   })
 })
 

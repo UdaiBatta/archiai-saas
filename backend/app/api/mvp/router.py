@@ -43,7 +43,6 @@ from app.services.llm_client import (
     LLMInvalidOutput,
     LLMRateLimited,
     LLMTimeout,
-    LLMUnavailable,
 )
 from app.services.mvp_pipeline_service import (
     get_mvp_version,
@@ -103,10 +102,9 @@ def _geometry_signature(plan) -> tuple:
 def _generate_with_alternatives(requirements):
     """Best-of-64 winner plus up to three geometrically distinct runners-up,
     each already in the legacy canvas layout shape (+ a `score`) so the
-    options gallery can swap them in directly. Polygon-boundary and
-    multi-floor programmes have a single-layout search space — no
-    alternatives there."""
-    if requirements.plot.boundary is not None or requirements.floors > 1:
+    options gallery can swap them in directly. A polygon plot has its own
+    search and returns one plan."""
+    if requirements.plot.boundary is not None:
         return generate_plan(requirements), []
     candidates = generate_candidates(requirements)
     if not candidates:
@@ -140,35 +138,6 @@ async def extract_brief(
 ) -> ExtractResponse:
     try:
         requirements = await extract_requirements(request.prompt)
-    except LLMTimeout as exc:
-        raise HTTPException(
-            status_code=504,
-            detail="The AI provider took too long to respond. Please try again.",
-        ) from exc
-    except LLMInvalidOutput as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=(
-                "The AI provider returned an invalid structured response. Try "
-                "again or simplify the brief."
-            ),
-        ) from exc
-    except LLMUnavailable as exc:
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                "The AI provider is unavailable. Check the LLM provider "
-                "configuration (LLM_BASE_URL / LLM_API_KEY) and try again."
-            ),
-        ) from exc
-    except LLMError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                "The AI provider failed unexpectedly. Check the LLM provider "
-                "configuration and try again."
-            ),
-        ) from exc
     except ExtractionFailed as exc:
         raise HTTPException(
             status_code=422,
@@ -258,7 +227,8 @@ async def generate_mvp_layout(
         "max_generations_per_period",
     )
     try:
-        layout, alternatives = _generate_with_alternatives(requirements)
+        # Seconds of pure computation: in a thread, so other requests go on.
+        layout, alternatives = await run_in_threadpool(_generate_with_alternatives, requirements)
     except DoesNotFitError as exc:
         raise _clarification_error(assess(requirements, fit_error=exc)) from exc
 
@@ -334,7 +304,7 @@ async def layout_options(
     ),
     # The editor calls this on a 300 ms debounce while dragging, so the ceiling
     # is deliberately high — it exists to stop an abusive caller looping the
-    # (CPU-bound, event-loop-blocking) validator, not to throttle real editing.
+    # (CPU-bound) validator, not to throttle real editing.
     dependencies=[Depends(rate_limit("mvp_validate", limit=120, window_seconds=60))],
 )
 async def validate_mvp_layout(
@@ -355,7 +325,8 @@ async def validate_mvp_layout(
                 status_code=422,
                 detail="Requirements are required for full quality scoring",
             )
-        layout, quality = quality_snapshot_with_layout(
+        layout, quality = await run_in_threadpool(
+            quality_snapshot_with_layout,
             request.layout,
             request.requirements,
             include_vastu=vastu,
@@ -363,7 +334,7 @@ async def validate_mvp_layout(
         if include_layout:
             return MvpValidationSyncResponse(layout=layout, quality=quality)
         return quality
-    return hard_quality_snapshot(request.layout)
+    return await run_in_threadpool(hard_quality_snapshot, request.layout)
 
 
 @router.post(

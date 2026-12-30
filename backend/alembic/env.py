@@ -12,7 +12,8 @@ from app.database.connection import Base
 import app.models  # noqa: F401 — ensures all models register with Base.metadata
 
 config = context.config
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+# "%" starts an interpolation in alembic's config; passwords may contain it.
+config.set_main_option("sqlalchemy.url", settings.DATABASE_URL.replace("%", "%%"))
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)

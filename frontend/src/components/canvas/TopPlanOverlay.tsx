@@ -10,6 +10,7 @@ import {
   LABEL_PX,
   cloneRoom,
   dimensionStrings,
+  openingSymbol,
   planEditPatch,
   planHandlePoints,
   roomLabelLayout,
@@ -63,8 +64,8 @@ const at = (point: PlanPoint, y: number): [number, number, number] => [point.x, 
 
 /** Local plan point -> world, with the SVG plan's rotation sense (door swings
  * and stair treads read exactly as they did in the 2D plan). */
-function localToWorld(room: Room, x: number, z: number, y: number): [number, number, number] {
-  const t = THREE.MathUtils.degToRad(Number.isFinite(room.rotation.y) ? room.rotation.y : 0)
+function localToWorld(room: Room, x: number, z: number, y: number, turnDeg = room.rotation.y || 0): [number, number, number] {
+  const t = THREE.MathUtils.degToRad(turnDeg)
   return [
     room.position.x + x * Math.cos(t) - z * Math.sin(t),
     y,
@@ -226,6 +227,7 @@ export function TopPlanOverlay({ orbitRef, readOnly, rooms, invalidRoomIds, focu
           { x: world.x, z: world.z + world.d },
         ]
         const { w, d } = room.size
+        const { span, depth, turnDeg } = openingSymbol(room)
         return (
           <group key={room.id}>
             {room.id === focusedRoomId && (
@@ -251,7 +253,7 @@ export function TopPlanOverlay({ orbitRef, readOnly, rooms, invalidRoomIds, focu
                 <Line
                   points={Array.from({ length: 13 }, (_, i) => {
                     const t = Math.PI + (i / 12) * (Math.PI / 2)
-                    return localToWorld(room, w / 2 + Math.cos(t) * w, d / 2 + Math.sin(t) * w, y)
+                    return localToWorld(room, span / 2 + Math.cos(t) * span, depth / 2 + Math.sin(t) * span, y, turnDeg)
                   })}
                   color={ink.faint}
                   lineWidth={1}
@@ -260,7 +262,7 @@ export function TopPlanOverlay({ orbitRef, readOnly, rooms, invalidRoomIds, focu
                   gapSize={0.08}
                 />
                 <Line
-                  points={[localToWorld(room, w / 2, d / 2, y), localToWorld(room, w / 2, d / 2 - w, y)]}
+                  points={[localToWorld(room, span / 2, depth / 2, y, turnDeg), localToWorld(room, span / 2, depth / 2 - span, y, turnDeg)]}
                   color={ink.line}
                   lineWidth={1.2}
                 />

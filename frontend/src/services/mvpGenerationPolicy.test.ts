@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   applyGenerationOverrides,
   reviewWithOverrides,
+  withDrawnPlot,
 } from './mvpGenerationPolicy'
 import type { ExtractResponse, RequirementsSpec } from '../types/contracts'
 
@@ -18,6 +19,20 @@ const requirements: RequirementsSpec = {
 }
 
 describe('MVP generation selection policy', () => {
+  it('takes plot and facing from the editor only where the brief is silent', () => {
+    const review: ExtractResponse = {
+      requirements: { ...requirements, plot: { width_m: null, depth_m: null } },
+      route: 'generate', questions: [], optional_missing: ['What plot size should I use?'], understood_summary: ['2 bedrooms'],
+    }
+    const filled = reviewWithOverrides(withDrawnPlot(review, { w: 12, d: 15 }, 'east'), {})
+    expect(filled.requirements).toMatchObject({ plot: { width_m: 12, depth_m: 15 }, facing: 'east' })
+    expect(filled.optional_missing).toEqual([])
+    expect(filled.understood_summary).toEqual(['2 bedrooms', 'Plot: 12 × 15 m', 'Entry faces east'])
+
+    const stated = { ...review, requirements: { ...requirements, plot: { width_m: 9, depth_m: 12 }, facing: 'north' as const } }
+    expect(withDrawnPlot(stated, { w: 12, d: 15 }, 'east').requirements).toEqual(stated.requirements)
+  })
+
   it('applies valid editor overrides without mutating extraction output', () => {
     const result = applyGenerationOverrides(requirements, {
       plotWidthM: '10',

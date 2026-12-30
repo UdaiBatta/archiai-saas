@@ -62,7 +62,8 @@ Exports are concept-stage handoffs. The DXF and IFC files open in AutoCAD, Revit
 
 ## Features At A Glance
 
-- Accounts with JWT authentication; personal and workspace projects with team members and roles.
+- Accounts with email and password, or Google; JWT sessions, personal and workspace projects with team members and roles.
+- Runs on computers without a graphics card: the plan opens as a light drawing you can edit, and 3D loads only when asked for (Settings > Preferences > Light drawing mode).
 - Plot-first new projects. A plan can also be generated from a brief, and the engine offers alternative layouts as options.
 - Room editing in Top and 3D: add, move, resize, shape (up to 12 points), duplicate, delete, connect (wall, door or open).
 - Plot boundary with draggable and typed dimensions.
@@ -73,7 +74,7 @@ Exports are concept-stage handoffs. The DXF and IFC files open in AutoCAD, Revit
 - Auto-save drafts, named versions, revision-safe saving across tabs (see [Saving And Conflicts](#saving-and-conflicts)).
 - Comments pinned to the model; revocable read-only share links.
 - Export: PNG, PDF summary, DXF (AutoCAD), IFC4 (Revit / BIM), GLB, OBJ, SVG.
-- Plans and quotas: the free Starter plan allows 3 projects. Paid plans are not on sale yet.
+- Free beta: everything is included, up to 50 projects and 500 generated plans a month per account.
 
 ## Tech Stack
 
@@ -113,6 +114,8 @@ Copy-Item .env.example .env
 | `SECRET_KEY` | Long random string for signing JWTs |
 | `ENV`, `ALLOWED_ORIGINS` | Environment name and the CORS origins allowed with credentials; production adds security headers |
 | `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`, `LLM_TIMEOUT_S`, `LLM_REASONING_EFFORT` | AI provider (optional) |
+| `GOOGLE_CLIENT_ID` | Turns on "Continue with Google"; blank hides it (see [Google Sign-In](#google-sign-in)) |
+| `DOMAIN` | Web address of the hosted service (`docker-compose.prod.yml` only) |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Payments; leave blank until paid plans launch |
 | `VITE_API_URL` | Where the frontend finds the API, normally `http://localhost:8000` |
 
@@ -210,7 +213,28 @@ Set `LLM_API_KEY` to the provider's bearer key and restart the backend.
 - Bedrock API keys come from the AWS Bedrock console. Short- and long-term bearer keys both work; no SigV4 signing is needed.
 - For Gemini also set `LLM_REASONING_EFFORT=none`. Its default thinking otherwise uses up the output budget, and the JSON arrives cut off.
 
-The plan geometry never calls the provider.
+Without a working provider the app still runs: a description is read by built-in text rules (room names, counts, floors, plot, facing) and shown for review as usual. Only the chat assistant needs the provider. The plan geometry never calls it.
+
+## Google Sign-In
+
+1. In the [Google Cloud console](https://console.cloud.google.com/apis/credentials), create an **OAuth client ID** of type **Web application**.
+2. Under **Authorized JavaScript origins**, add every address the site is opened at, for example `http://localhost:5173` and your public `https://` address.
+3. Put the client ID in `GOOGLE_CLIENT_ID` and restart the backend. No client secret is needed.
+
+The first Google sign-in creates the account. Someone who already has an account with the same Gmail or Google Workspace address gets that account; its old password and open sessions stop working, because Google has now proven who owns the address.
+
+## Host It Online
+
+The root `Dockerfile` builds one image that serves both the website and the API. Two ways to run it:
+
+- **A hosting service that runs containers** (with its own PostgreSQL): point it at this repository and set `DATABASE_URL` (the address the service gives you works as it is), `SECRET_KEY` and optionally `GOOGLE_CLIENT_ID` and the `LLM_*` values. The app listens on `$PORT`. If the service forwards visitors through its own proxy, also set uvicorn's `FORWARDED_ALLOW_IPS` to that proxy's address, so sign-in limits count each visitor separately.
+- **Your own server**: point a domain at it, fill in `.env` (`DOMAIN`, `SECRET_KEY`, `POSTGRES_*`), then run:
+
+```powershell
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+This adds PostgreSQL and gets an HTTPS certificate by itself. Database updates run when the app starts. Run one copy of the app: rate limits are counted in its memory. Back up the database yourself, for example with `pg_dump`.
 
 ## Run Everything With Docker Compose
 
@@ -271,7 +295,7 @@ docker compose restart backend frontend
 docker compose down
 ```
 
-The frontend container runs the Vite development server. A production deployment should serve the `npm run build` output through a production web server, and provide HTTPS, secure secrets, database backups and deployment-specific CORS configuration.
+This setup is for development. To put the service online, see [Host It Online](#host-it-online).
 
 ## Database Migrations
 
@@ -282,7 +306,7 @@ cd backend
 .\.venv\Scripts\python.exe -m alembic upgrade head
 ```
 
-The current head is `018` (design revisions for conflict-safe saving).
+The current head is `019` (Google sign-in).
 
 ## Run Checks
 

@@ -1,4 +1,4 @@
-import type { CanvasLayout, Room } from '../store/canvasStore'
+import { floorName, type CanvasLayout, type Room } from '../store/canvasStore'
 import type {
   Connection,
   Facing,
@@ -262,8 +262,9 @@ export function layoutPlanToCanvas(
     }
   })
   const objects = [...roomObjects, ...layoutPlanDerivedObjects(layout)]
-  const totalFloors =
-    Math.max(0, ...layout.rooms.map((room) => room.floor ?? 0)) + 1
+  const levels = layout.rooms.map((room) => room.floor ?? 0)
+  const lowest = Math.min(0, ...levels)
+  const totalFloors = Math.max(0, ...levels) - lowest + 1
   const footprint = {
     x: 0,
     z: 0,
@@ -304,10 +305,9 @@ export function layoutPlanToCanvas(
       floorHeight: WALL_HEIGHT_M,
       footprint,
     },
-    floors: Array.from({ length: totalFloors }, (_, floor) => ({
+    floors: Array.from({ length: totalFloors }, (_, index) => index + lowest).map((floor) => ({
       id: `floor_${floor}`,
-      name:
-        floor === 0 ? 'Ground Floor' : floor === 1 ? 'First Floor' : `Floor ${floor}`,
+      name: floorName(floor),
       level: floor,
       elevation: floor * WALL_HEIGHT_M,
       footprint,
@@ -438,6 +438,20 @@ export function canvasObjectsToLayoutPlan(
     }]
   })
 
+  // Engine windows name their wall; one placed by hand belongs to the wall under it.
+  const windows = objects.flatMap((opening) => {
+    if (opening.objectType !== 'window') return []
+    const x = opening.position.x - footprint.x
+    const y = opening.position.z - footprint.z
+    const floor = opening.floorLevel ?? 0
+    const wall = wallById.get(String(opening.hostWallId)) ?? walls.find((candidate) => candidate.floor === floor && isOnWall(x, y, candidate))
+    if (!wall) return []
+    const horizontal = Math.abs(wall.x2 - wall.x1) >= Math.abs(wall.y2 - wall.y1)
+    const width = Math.max(opening.size.w, opening.size.d)
+    const centre = horizontal ? x - wall.x1 : y - wall.y1
+    return [{ id: opening.id, wall_ref: wall.id, offset: round3(Math.max(0, centre - width / 2)), width: round3(width), floor }]
+  })
+
   // Without an engine footprint the building is taken to fill the plot. Once
   // the plot is resized past the rooms, their extent is the building outline,
   // or every room facing the new garden would count as having no outside wall.
@@ -447,9 +461,17 @@ export function canvasObjectsToLayoutPlan(
     rooms,
     walls,
     doors,
+    ...(windows.length ? { windows } : {}),
     ...(connections.length ? { connections } : {}),
     ...(frame ? { footprint: frame } : {}),
   }
+}
+
+function isOnWall(x: number, y: number, wall: { x1: number; y1: number; x2: number; y2: number }) {
+  const near = 0.3 // a hand-placed window rarely sits exactly on the wall's centre line
+  return Math.abs(wall.x2 - wall.x1) >= Math.abs(wall.y2 - wall.y1)
+    ? Math.abs(y - wall.y1) <= near && x >= wall.x1 && x <= wall.x2
+    : Math.abs(x - wall.x1) <= near && y >= wall.y1 && y <= wall.y2
 }
 
 function roomsFrame(rooms: { x: number; y: number; w: number; h: number }[], plot: { w: number; d: number }): PlanZoneSpan | undefined {

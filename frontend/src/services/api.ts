@@ -3,7 +3,8 @@ import axios, { AxiosError, type AxiosRequestConfig } from 'axios'
 import { useAuthStore } from '../store/authStore'
 import type { RefreshResponse } from '../types/auth'
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
+// Set but empty (the production image) means the same address as the page.
+const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
 
 interface RetriableRequestConfig extends AxiosRequestConfig {
   _authRetry?: boolean
@@ -38,6 +39,7 @@ function requestUrl(config?: { url?: string }) {
 function isAuthEndpoint(url: string) {
   return (
     url.includes('/api/auth/login') ||
+    url.includes('/api/auth/google') ||
     url.includes('/api/auth/register') ||
     url.includes('/api/auth/refresh')
   )

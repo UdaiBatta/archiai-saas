@@ -20,6 +20,12 @@ export function useAuth() {
     navigate('/projects')
   }
 
+  async function logInWithGoogle(credential: string): Promise<void> {
+    const response = await authService.google(credential)
+    login(response.access_token, response.refresh_token, response.user)
+    navigate('/projects')
+  }
+
   async function logOut(): Promise<void> {
     try {
       await authService.logout()
@@ -29,5 +35,5 @@ export function useAuth() {
     }
   }
 
-  return { register, logIn, logOut, isAuthenticated, user }
+  return { register, logIn, logInWithGoogle, logOut, isAuthenticated, user }
 }

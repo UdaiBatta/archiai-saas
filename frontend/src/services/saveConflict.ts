@@ -3,7 +3,6 @@ import {
   fetchDesignDraft,
   getLatestProjectDesign,
   revisionConflictOf,
-  saveDesignDraft,
   saveDesignLayout,
 } from './design.service'
 
@@ -26,7 +25,6 @@ export type SaveAsNewVersionResult = { ok: true } | { ok: false; message: string
 /**
  * Save this tab's copy as a new named version on top of the server's current
  * revision. The other copy stays in the version history; nothing is lost.
- * The autosave draft is brought in step so a reload opens this version.
  */
 export async function saveAsNewVersion(): Promise<SaveAsNewVersionResult> {
   const store = useCanvasStore.getState()
@@ -39,11 +37,7 @@ export async function saveAsNewVersion(): Promise<SaveAsNewVersionResult> {
       changeSummary: 'Saved from a tab that was out of date; the newer copy is in the history.',
       baseRevision: saveConflict?.currentRevision ?? store.designRevision,
     })
-    const draft = await saveDesignDraft(designId, layout, { baseRevision: saved.revision })
-    // Keep the local edits as they are: only the bookkeeping moves on.
-    useCanvasStore.setState({ saveStatus: 'saved', lastSavedAt: new Date().toISOString(), designVersionId: saved.designVersionId ?? null })
-    useCanvasStore.getState().markDraftSaved(draft.updatedAt ?? draft.createdAt, draft.id, draft.revision)
-    useCanvasStore.getState().clearSaveConflict()
+    useCanvasStore.getState().markLayoutSaved(saved, JSON.stringify(store.serializeLayout()) !== JSON.stringify(layout))
     return { ok: true }
   } catch (error) {
     const again = revisionConflictOf(error)

@@ -99,7 +99,6 @@ describe('SaveConflictBanner', () => {
 
   it('Save as new version writes this tab on top of the current revision, then clears the conflict', async () => {
     vi.mocked(saveDesignLayout).mockResolvedValue({ designVersionId: 'version-9', revision: 8 } as never)
-    vi.mocked(saveDesignDraft).mockResolvedValue({ id: 'draft-9', createdAt: '2026-10-14T10:00:00Z', revision: 9 } as never)
     render(<SaveConflictBanner projectId="p1" />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Save as new version' }))
@@ -108,10 +107,8 @@ describe('SaveConflictBanner', () => {
     const [, savedLayout, options] = vi.mocked(saveDesignLayout).mock.calls[0]
     expect(options).toMatchObject({ baseRevision: 7, versionName: 'Saved over a newer copy' })
     expect(savedLayout.rooms.map((r) => r.label)).toEqual(['Kitchen', 'Study'])
-    // The autosave draft is brought in step, on top of the version just saved.
-    expect(vi.mocked(saveDesignDraft).mock.calls[0][2]).toEqual({ baseRevision: 8 })
     const state = useCanvasStore.getState()
-    expect(state.designRevision).toBe(9)
+    expect(state.designRevision).toBe(8)
     expect(state.saveStatus).toBe('saved')
     expect(state.hasUnsavedChanges).toBe(false)
     expect(state.rooms.map((r) => r.label)).toEqual(['Kitchen', 'Study'])

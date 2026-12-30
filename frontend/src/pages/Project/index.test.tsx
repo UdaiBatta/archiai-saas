@@ -23,6 +23,7 @@ vi.mock('../../hooks/useAuth', () => ({
   }),
 }))
 
+vi.mock('../../utils/graphics', () => ({ graphicsLevel: () => 'good' }))
 vi.mock('../../components/canvas/Canvas3D', () => ({ Canvas3D: () => null }))
 vi.mock('../../components/canvas/Inspector', () => ({
   InspectorProperties: ({ room }: { room: { label: string } }) => (
@@ -124,7 +125,7 @@ const DRAFT_FIXTURE = {
 
 function renderProjectPage() {
   return render(
-    <MemoryRouter initialEntries={['/projects/p1']}>
+    <MemoryRouter useTransitions={false} initialEntries={['/projects/p1']}>
       <Routes>
         <Route path="/projects/:id" element={<ProjectPage />} />
       </Routes>
@@ -403,7 +404,7 @@ describe('ProjectPage generation flow', () => {
       throw new Error('unexpected POST ' + url)
     })
     render(
-      <MemoryRouter initialEntries={[{ pathname: '/projects/p1', state: { initialPrompt: 'apartment with a bedroom', review: true } }]}>
+      <MemoryRouter useTransitions={false} initialEntries={[{ pathname: '/projects/p1', state: { initialPrompt: 'apartment with a bedroom', review: true } }]}>
         <Routes>
           <Route path="/projects/:id" element={<ProjectPage />} />
         </Routes>
@@ -767,5 +768,50 @@ describe('ProjectPage autosave on load', () => {
     expect(await screen.findByText('Test Project')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Recover draft' })).not.toBeInTheDocument()
     expect(screen.queryByText('Failed to load project')).not.toBeInTheDocument()
+  })
+})
+
+describe('ProjectPage saving and loading', () => {
+  const design = (label = 'Living Room') => ({ ...SAVED_DESIGN_FIXTURE, revision: 4, floors: [{ ...SAVED_DESIGN_FIXTURE.floors[0], rooms: [{ ...SAVED_DESIGN_FIXTURE.rooms[0], label }] }] })
+  const serve = (latest: () => unknown) =>
+    vi.mocked(api.get).mockImplementation(async (url: string) => {
+      if (url === '/api/design/project/p1/latest') return { data: await latest() }
+      throw Object.assign(new Error('not found'), { response: { status: 404 } })
+    })
+  const labels = () => useCanvasStore.getState().rooms.map((room) => room.label)
+
+  it('a named save keeps the undo steps and an edit made while it was running', async () => {
+    serve(() => design())
+    let finish!: (value: unknown) => void
+    vi.mocked(api.put).mockReturnValueOnce(new Promise((resolve) => { finish = resolve }) as never)
+    renderProjectPage()
+    const user = userEvent.setup()
+    await screen.findByRole('button', { name: 'Rooms & details' })
+    act(() => useCanvasStore.getState().updateRoom('room-1', { label: 'Before save' }))
+    await user.click(screen.getByRole('button', { name: 'Unsaved' }))
+    await user.click(screen.getByRole('button', { name: 'Save Layout' }))
+    await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1))
+    act(() => useCanvasStore.getState().updateRoom('room-1', { label: 'During save' }))
+    await act(async () => finish({ data: { ...design('Before save'), designVersionId: 'v2', revision: 5 } }))
+
+    expect(labels()).toEqual(['During save'])
+    expect(useCanvasStore.getState()).toMatchObject({ designRevision: 5, designVersionId: 'v2', hasUnsavedChanges: true })
+    expect(useCanvasStore.getState().past).toHaveLength(2)
+  })
+
+  it('a failed load never shows the previous project, and can be tried again', async () => {
+    useCanvasStore.setState({ designId: 'other-project-design' })
+    let fail = true
+    serve(() => {
+      if (fail) throw Object.assign(new Error('down'), { response: { status: 503 } })
+      return design('Loaded at last')
+    })
+    renderProjectPage()
+    const retry = await screen.findByRole('button', { name: 'Try again' })
+    expect(useCanvasStore.getState()).toMatchObject({ designId: null, rooms: [] })
+    fail = false
+    await userEvent.setup().click(retry)
+    await screen.findByRole('button', { name: 'Rooms & details' })
+    expect(labels()).toEqual(['Loaded at last'])
   })
 })

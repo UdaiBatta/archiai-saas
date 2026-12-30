@@ -9,8 +9,9 @@ identical zero-overlap/zero-gap/reachability guarantees a single-shot plan
 already has; search only varies WHICH valid layout comes out, never how
 validity itself is checked.
 
-Variation axis implemented: placement-order permutation of the program's
-room list (a seeded shuffle). ``subdivide()``'s cumulative-area halving and
+Two things vary. The building's proportions on the plot (``_reshaped``): a
+wider or deeper house often turns long, thin rooms into square ones. And the
+placement order of the program's room list (a seeded shuffle). ``subdivide()``'s cumulative-area halving and
 the archetype band-grouping helpers are order-sensitive, so different
 orderings genuinely produce different geometries through the exact same
 deterministic code — no new placement logic needed. The doc's other three
@@ -43,8 +44,11 @@ from app.services.layout_adapter import layout_plan_to_canvas
 from app.services.layout_engine.engine import (
     DoesNotFitError,
     _build_program,
+    _generate_plan_multifloor,
     _guard_program_size,
+    _programs_by_floor,
     _require_home_garage_entry,
+    footprint_shapes,
     generate_plan,
     plan_on_plot,
 )
@@ -52,6 +56,7 @@ from app.services.planning import EngineProgram, ProgramGraph, from_requirements
 from app.services.planning.graph_scoring import score_graph_satisfaction
 from app.services.planning.program_completion import ensure_corridor, ensure_entry
 from app.services.quality.scorer import score
+from app.services.quality.soft_rules import proportion_rule
 
 # Hard violations always rank worse than any valid candidate (a large fixed
 # floor), but +10 per violation still ranks "less broken" above "more
@@ -59,6 +64,10 @@ from app.services.quality.scorer import score
 _HARD_VIOLATION_FLOOR = 1000.0
 _HARD_VIOLATION_STEP = 10.0
 _GRAPH_WEIGHT = 2.0
+# Room shapes count for little in the score (one rule of many); among layouts
+# that meet the brief equally well, usable shapes decide.
+_PROPORTION_WEIGHT = 0.5
+_SHAPE_ORDERS = 6
 
 # Phase 5.2 annealing schedule: geometric cooling from a temperature scaled
 # to a typical single-swap energy delta (energy() lives in [0, ~3] for valid
@@ -82,7 +91,47 @@ def energy(plan: LayoutPlan, spec: RequirementsSpec, graph: ProgramGraph) -> flo
     if report.hard_violations:
         return _HARD_VIOLATION_FLOOR + _HARD_VIOLATION_STEP * len(report.hard_violations)
     satisfaction = score_graph_satisfaction(graph, layout_plan_to_canvas(plan))
-    return (1 - report.score / 100) + _GRAPH_WEIGHT * (1 - satisfaction.score)
+    return (
+        (1 - report.score / 100)
+        + _GRAPH_WEIGHT * (1 - satisfaction.score)
+        + _PROPORTION_WEIGHT * (1 - proportion_rule(plan, spec).score)
+    )
+
+
+def _reshaped(
+    spec: RequirementsSpec, graph: ProgramGraph, orders: list[list[EngineProgram]],
+    plot_w: float, plot_d: float, facing: str, seed: int,
+) -> list[Candidate]:
+    """The best room orders again, on buildings of other proportions than the
+    plot's (one program per storey in each order)."""
+    found = []
+    for programs in orders:
+        area = max(sum(need.preferred_area for need in program.needs) for program in programs)
+        for shape in footprint_shapes(area, plot_w, plot_d):
+            try:
+                if spec.floors > 1:
+                    plan = _generate_plan_multifloor(spec, programs=programs, footprints=[shape])
+                else:
+                    plan = plan_on_plot(spec, programs[0], plot_w, plot_d, facing, [shape])
+            except DoesNotFitError:
+                continue
+            found.append(Candidate(plan=plan, energy=energy(plan, spec, graph), seed=seed))
+    return found
+
+
+def _storey_candidates(spec: RequirementsSpec, seed: int) -> list[Candidate]:
+    """Several storeys: the engine's own layout first, then other room orders
+    on other building shapes."""
+    plan = generate_plan(spec)
+    graph = ensure_corridor(ensure_entry(from_requirements(spec)))
+    programs, rng = _programs_by_floor(spec), random.Random(seed)
+    orders = [programs] + [[_shuffled(program, rng) for program in programs] for _ in range(_SHAPE_ORDERS - 1)]
+    pool = [Candidate(plan=plan, energy=energy(plan, spec, graph), seed=seed)]
+    pool += _reshaped(
+        spec, graph, orders, spec.plot.width_m or DEFAULT_PLOT_WIDTH_M,
+        spec.plot.depth_m or DEFAULT_PLOT_DEPTH_M, spec.facing or DEFAULT_FACING, seed,
+    )
+    return sorted(pool, key=lambda candidate: candidate.energy)
 
 
 def _shuffled(program: EngineProgram, rng: random.Random) -> EngineProgram:
@@ -179,6 +228,9 @@ def generate_candidates(
         plan = generate_plan(spec)
         return [Candidate(plan=plan, energy=energy(plan, spec, graph), seed=seed)]
 
+    if spec.floors > 1:
+        return _storey_candidates(spec, seed) if n > 0 else []
+
     base_program = _build_program(spec)
     graph = ensure_corridor(ensure_entry(from_requirements(spec)))
 
@@ -227,6 +279,16 @@ def generate_candidates(
             raise last_error
     scored.sort(key=lambda pair: pair[0].energy)
 
+    if scored and proportion_rule(scored[0][0].plan, spec).score < 1:
+        orders = [[program] for _, program in scored[:_SHAPE_ORDERS]]
+        with_garage = [[_require_home_garage_entry(program, spec)] for [program] in orders]
+        if with_garage[0][0] is not orders[0][0]:
+            # On other shapes the garage often ends up behind a bedroom.
+            orders += with_garage
+        reshaped = _reshaped(spec, graph, orders, plot_w, plot_d, facing, seed)
+        scored.extend((candidate, orders[0][0]) for candidate in reshaped)
+        scored.sort(key=lambda pair: pair[0].energy)
+
     if anneal_iterations > 0 and scored:
         winner, winner_program = scored[0]
         refined = _anneal(
@@ -253,7 +315,7 @@ def best_candidate(
     # Polygon subdivision has its own proven geometry path and no band/order
     # search surface yet. Never discard the supplied boundary by treating its
     # bounding box as a rectangular search plot.
-    if spec.plot.boundary is not None or spec.floors > 1:
+    if spec.plot.boundary is not None:
         return generate_plan(spec)
     candidates = generate_candidates(spec, n=n, seed=seed, anneal_iterations=anneal_iterations)
     if not candidates:

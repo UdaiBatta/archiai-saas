@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, EmailStr, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
 class RegisterRequest(BaseModel):
@@ -31,7 +31,7 @@ class UpdateProfileRequest(BaseModel):
 
 
 class ChangePasswordRequest(BaseModel):
-    current_password: str
+    current_password: str = ""  # empty when a Google account sets its first password
     new_password: str
 
     @field_validator("new_password")
@@ -47,11 +47,20 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class GoogleSignInRequest(BaseModel):
+    credential: str = Field(min_length=1, max_length=8192)
+
+
+class SignInOptions(BaseModel):
+    google_client_id: str | None
+
+
 class UserOut(BaseModel):
     id: str
     name: str
     email: str
     is_admin: bool = False
+    has_password: bool = True
     created_at: datetime
 
     model_config = {"from_attributes": True}

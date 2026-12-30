@@ -9,6 +9,13 @@ export const authService = {
   login: (data: LoginRequest): Promise<AuthResponse> =>
     api.post<AuthResponse>('/api/auth/login', data).then((r) => r.data),
 
+  /** Which ways to sign in the server offers besides email and password. */
+  options: (): Promise<{ google_client_id: string | null }> =>
+    api.get<{ google_client_id: string | null }>('/api/auth/options').then((r) => r.data),
+
+  google: (credential: string): Promise<AuthResponse> =>
+    api.post<AuthResponse>('/api/auth/google', { credential }).then((r) => r.data),
+
   refresh: (refreshToken: string): Promise<RefreshResponse> =>
     api
       .post<RefreshResponse>('/api/auth/refresh', { refresh_token: refreshToken }, { skipAuthRefresh: true })
@@ -28,6 +35,7 @@ export const authService = {
   changePassword: (data: { current_password: string; new_password: string }): Promise<void> =>
     api.post<AuthResponse>('/api/auth/password', data).then((r) => {
       useAuthStore.getState().setSessionTokens(r.data.access_token, r.data.refresh_token)
+      useAuthStore.getState().setUser(r.data.user)
     }),
 
   getMe: (): Promise<UserOut> => {

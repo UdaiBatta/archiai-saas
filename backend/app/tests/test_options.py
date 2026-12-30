@@ -100,12 +100,18 @@ def test_options_are_deterministic(three_bhk):
     ]
 
 
-def test_fewer_than_three_options_warns():
-    # Multi-floor programmes have a single-layout search space.
-    spec = _spec("2bhk").model_copy(update={"floors": 2})
-    result = opts.generate_options(spec)
+def test_fewer_than_three_options_warns(monkeypatch):
+    # A brief whose search finds one plan only.
+    only = opts.generate_candidates(_spec("2bhk"))[:1]
+    monkeypatch.setattr(opts, "generate_candidates", lambda *args, **kwargs: only)
+    result = opts.generate_options(_spec("2bhk"))
     assert len(result.options) == 1
     assert result.warnings == ["Only 1 distinct valid option exists for this brief."]
+
+
+def test_a_two_storey_home_gets_options_too():
+    result = opts.generate_options(_spec("2bhk").model_copy(update={"floors": 2}))
+    assert len(result.options) > 1
 
 
 def _auth(token: str) -> dict[str, str]:

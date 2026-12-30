@@ -11,7 +11,7 @@ from math import atan2, cos, degrees, radians, sin
 from xml.sax.saxutils import escape
 
 from app.schemas.layout_plan import LayoutPlan
-from app.services.export.model import Building, WallGeom, building_from_plan
+from app.services.export.model import WallGeom, building_from_plan, storey_name
 
 _SCALE = 50  # px per metre
 _MARGIN = 40
@@ -22,10 +22,6 @@ _ROOM_FILL = {
     "bedroom": "#ecebe8", "master_bedroom": "#e6e4e0",
     "bathroom": "#e2e7ea", "toilet": "#e2e7ea",
 }
-
-
-def _storey_name(floor: int) -> str:
-    return "Ground floor" if floor == 0 else f"Floor {floor}"
 
 
 def layout_to_svg(plan: LayoutPlan, title: str | None = None) -> str:
@@ -69,7 +65,7 @@ def layout_to_svg(plan: LayoutPlan, title: str | None = None) -> str:
         for wall in (w for w in building.walls if w.floor == floor):
             out.extend(_wall_svg(wall, pt, dx))
         bx, by = pt(x0, y0 + house_d, dx)
-        out.append(f'<text x="{bx}" y="{by + 24}" font-size="12" fill="#444">{_storey_name(floor)}</text>')
+        out.append(f'<text x="{bx}" y="{by + 24}" font-size="12" fill="#444">{storey_name(floor)}</text>')
 
     # North arrow
     ax, ay = width - 30, 40

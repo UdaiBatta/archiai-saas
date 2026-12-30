@@ -1,25 +1,16 @@
 import { useState, type FormEvent, type KeyboardEvent } from 'react'
 import { getApiErrorMessage } from '../../services/apiError'
 import { planAssistantEdits, type AssistantResponse } from '../../services/mvp.service'
-import { canvasObjectsToLayoutPlan, layoutPlanToCanvas } from '../../services/mvpLayoutAdapter'
+import { currentLayoutPlan } from '../../services/furnish.service'
+import { layoutPlanToCanvas } from '../../services/mvpLayoutAdapter'
 import { useCanvasStore } from '../../store/canvasStore'
-import type { Connection, Facing, PlanZoneSpan, RequirementsSpec } from '../../types/contracts'
+import type { RequirementsSpec } from '../../types/contracts'
 import { DOCK_CARD } from './EditorDock'
 
 const EXAMPLES = ['Make Bedroom 2 larger', 'Put the kitchen next to the dining room', 'Why is the balcony flagged?']
 // The metadata an accepted edit replaces; the rest (prompt, views, site...) stays.
 const EDIT_METADATA = ['mvpRequirements', 'mvpQuality', 'mvpEdges', 'mvpConnections', 'mvpFootprint', 'archetypeReasons', 'room_count', 'totalRooms', 'totalFloors', 'totalObjects', 'totalAreaSqm']
 const btn = 'rounded-md border border-ink/15 px-2 py-1 text-[11px] font-medium text-ink transition-colors hover:border-accent/60 disabled:opacity-40'
-
-// Same plan the post-edit validation and exports send (all floors; objects carry their floor).
-function currentLayoutPlan() {
-  const { rooms, floors, layoutMetadata } = useCanvasStore.getState()
-  const footprint = floors[0]?.footprint
-  if (!footprint) return null
-  const facing = (layoutMetadata.mvpRequirements as { facing?: Facing } | undefined)?.facing
-  const connections = Array.isArray(layoutMetadata.mvpConnections) ? (layoutMetadata.mvpConnections as Connection[]) : []
-  return canvasObjectsToLayoutPlan(rooms, footprint, facing ?? 'east', connections, layoutMetadata.mvpFootprint as PlanZoneSpan | undefined)
-}
 
 /**
  * Plain-language edits. The server proposes; nothing on the canvas changes

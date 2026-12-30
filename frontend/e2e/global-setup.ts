@@ -22,10 +22,18 @@ export default async function globalSetup(config: FullConfig) {
   const browser = await chromium.launch({ channel, ...launchOptions })
   const page = await browser.newPage({ baseURL })
   await page.goto('/login')
-  await page.getByLabel(/email/i).fill(email)
-  await page.getByLabel(/password/i).fill(password)
-  await page.getByRole('button', { name: /log in|sign in/i }).click()
+  await page.getByRole('button', { name: 'Continue with email' }).click()
+  await page.getByLabel('Email').fill(email)
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.getByLabel('Password').fill(password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
   await page.waitForURL('**/projects')
+  // Test machines have no graphics card, which would switch the app to the
+  // light 2D plan; these tests cover the 3D editor (light-plan.spec.ts the other).
+  await page.evaluate(() => {
+    const { id } = JSON.parse(localStorage.getItem('user')!)
+    localStorage.setItem(`archiai:prefs:${id}`, JSON.stringify({ lightDrawing: false }))
+  })
   await page.context().storageState({ path: 'e2e/.auth/user.json' })
   await browser.close()
 }

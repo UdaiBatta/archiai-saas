@@ -67,3 +67,10 @@ async def test_security_headers_present_in_production(client: AsyncClient, monke
     assert response.headers.get("x-content-type-options") == "nosniff"
     assert response.headers.get("content-security-policy") is not None
     assert response.headers.get("referrer-policy") == "no-referrer"
+
+
+def test_hosted_postgres_addresses_work_as_handed_out():
+    url = "postgres://user:p%40ss%25@host.example:5432/app?sslmode=require&channel_binding=require"
+    assert Settings(SECRET_KEY="dev", DATABASE_URL=url).DATABASE_URL == (
+        "postgresql+asyncpg://user:p%40ss%25@host.example:5432/app?ssl=require"
+    )

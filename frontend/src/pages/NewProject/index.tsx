@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Sidebar } from '../../components/layout/Sidebar'
 import { Button } from '../../components/ui/Button'
 import { useAuth } from '../../hooks/useAuth'
 import { getApiErrorMessage } from '../../services/apiError'
 import { saveMvpVersion } from '../../services/mvp.service'
-import projectService from '../../services/project.service'
+import projectService, { type Project } from '../../services/project.service'
 import type { Facing, LayoutPlan, RequirementsSpec } from '../../types/contracts'
 
 const FACINGS: Facing[] = ['north', 'east', 'south', 'west']
@@ -42,6 +42,7 @@ export default function NewProjectPage() {
   const [width, setWidth] = useState('12')
   const [depth, setDepth] = useState('15')
   const [facing, setFacing] = useState<Facing>('east')
+  const created = useRef<Project | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -55,7 +56,8 @@ export default function NewProjectPage() {
     setSubmitting(true)
     setError(null)
     try {
-      const project = await projectService.create({ title: title.trim() || 'Untitled project' })
+      // A retry after the plot failed to save continues with the same project.
+      const project = created.current ??= await projectService.create({ title: title.trim() || 'Untitled project' })
       await saveMvpVersion(project.id, blankPlan(w, d, facing))
       navigate(`/projects/${project.id}?view=2d`)
     } catch (err) {
@@ -67,13 +69,13 @@ export default function NewProjectPage() {
   return (
     <div className="flex h-screen bg-surface">
       <Sidebar userName={user?.name} userEmail={user?.email} onLogout={logOut} />
-      <main className="min-w-0 flex-1 overflow-y-auto px-4 py-10 sm:px-8">
+      <main className="motion-safe:animate-page-in min-w-0 flex-1 overflow-y-auto px-4 py-10 sm:px-8">
         <div className="mx-auto w-full max-w-xl">
           <p className="font-mono text-xs uppercase tracking-[0.2em] text-accent">New project</p>
           <h1 className="mt-3 text-4xl font-black uppercase leading-none tracking-tight text-ink" style={{ fontStretch: '125%' }}>Set out the plot</h1>
           <p className="mt-2 text-sm text-muted">
-            Start from the plot and draw the rooms yourself. Walls, doors and windows follow as rooms meet; the
-            assistant can review and improve the plan once you have one.
+            Next you draw the rooms on it, or describe the home and get a first plan. Walls, doors and windows
+            build themselves.
           </p>
           <form
             noValidate

@@ -5,14 +5,17 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.connection import get_db
+from app.config.settings import settings
 from app.schemas.auth import (
     AuthResponse,
     ChangePasswordRequest,
+    GoogleSignInRequest,
     LoginRequest,
     LogoutRequest,
     RefreshRequest,
     RefreshResponse,
     RegisterRequest,
+    SignInOptions,
     UpdateProfileRequest,
     UserOut,
 )
@@ -20,6 +23,7 @@ from app.services.auth_service import (
     change_password,
     get_current_user,
     login_user,
+    login_with_google,
     refresh_access_token,
     register_user,
     revoke_refresh_token,
@@ -48,6 +52,21 @@ async def register(data: RegisterRequest, db: AsyncSession = Depends(get_db)):
 )
 async def login(data: LoginRequest, db: AsyncSession = Depends(get_db)):
     return await login_user(db, data)
+
+
+@router.get("/options", response_model=SignInOptions)
+async def sign_in_options():
+    """Which ways to sign in this server offers, so the page shows only those."""
+    return SignInOptions(google_client_id=settings.GOOGLE_CLIENT_ID or None)
+
+
+@router.post(
+    "/google",
+    response_model=AuthResponse,
+    dependencies=[Depends(rate_limit("auth_google", limit=10, window_seconds=60, by_ip=True))],
+)
+async def google(data: GoogleSignInRequest, db: AsyncSession = Depends(get_db)):
+    return await login_with_google(db, data.credential)
 
 
 @router.post(

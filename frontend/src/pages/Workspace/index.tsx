@@ -90,7 +90,7 @@ export default function WorkspacePage() {
   return (
     <div className="flex h-screen bg-surface">
       <Sidebar userName={user?.name} userEmail={user?.email} onLogout={logOut} />
-      <main className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
+      <main className="motion-safe:animate-page-in min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
         {loading && <p className="py-12 text-center text-muted-light">Loading...</p>}
         {!loading && error && (
           <div className="rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">

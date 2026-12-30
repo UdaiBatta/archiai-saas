@@ -86,6 +86,10 @@ class ArchetypeReason(BaseModel):
     spans: list[PlanZoneSpan] = Field(min_length=1)
 
 
+# 0 is the ground floor; basements count down from -1.
+Storey = Annotated[StrictInt, Field(ge=-5, le=20)]
+
+
 class PlanRoom(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -98,7 +102,7 @@ class PlanRoom(BaseModel):
     h: Meters
     rotation: Literal[0, 90, 180, 270] = 0
     vertices: list[Vertex] | None = None
-    floor: StrictInt = Field(default=0, ge=0, le=20)
+    floor: Storey = 0
     zone_id: str | None = Field(default=None, min_length=1, max_length=96)
 
     @field_validator("x", "y", "w", "h", mode="before")
@@ -129,7 +133,7 @@ class Wall(BaseModel):
     x2: Coord
     y2: Coord
     thickness: float = Field(default=0.115, gt=0, lt=1)
-    floor: StrictInt = Field(default=0, ge=0, le=20)
+    floor: Storey = 0
     # "open" = the two rooms share this edge with no wall and no door (open
     # plan). Kept in the list so the editor can toggle it and the validator
     # can treat it as a connection; renderers must skip it.
@@ -152,7 +156,7 @@ class Door(BaseModel):
     wall_ref: str  # Wall.id hosting this door — doors never float
     offset: float = Field(ge=0)  # meters from the wall's (x1, y1) end
     width: float = Field(default=0.9, gt=0, lt=3)
-    floor: StrictInt = Field(default=0, ge=0, le=20)
+    floor: Storey = 0
 
 
 class Window(BaseModel):
@@ -164,7 +168,7 @@ class Window(BaseModel):
     wall_ref: str  # Wall.id hosting this window (always an outside wall)
     offset: float = Field(ge=0)  # meters from the wall's (x1, y1) end
     width: float = Field(gt=0, lt=6)
-    floor: StrictInt = Field(default=0, ge=0, le=20)
+    floor: Storey = 0
 
 
 class Connection(BaseModel):

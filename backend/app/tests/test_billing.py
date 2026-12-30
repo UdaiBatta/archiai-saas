@@ -100,9 +100,17 @@ async def test_paid_webhook_marks_order_and_activates_subscription(client: Async
 # ── Free-tier limits enforced (backend-only) ──────────────────────────────────
 
 
+@pytest.fixture(autouse=True)
+def small_free_plan(monkeypatch):
+    """The gates themselves are tested on a small plan: the beta's own is generous."""
+    monkeypatch.setitem(entitlement_service.DEFAULT_PLAN_LIMITS, "free", {
+        "max_projects": 3, "max_generations_per_period": 50, "layout_candidates": 3, "features": {},
+    })
+
+
 async def test_project_limit_returns_402_when_exceeded(client: AsyncClient):
     token, _ = await _register(client, "proj-limit@example.com")
-    # Free tier allows 3 projects.
+    # The small plan allows 3 projects.
     for i in range(3):
         ok = await client.post("/api/projects", json={"title": f"P{i}"}, headers=_headers(token))
         assert ok.status_code == 201

@@ -127,6 +127,17 @@ export function planHandlePoints(room: Pick<Room, 'position' | 'size' | 'rotatio
   })
 }
 
+/**
+ * How a door or window lies in its wall: `span` along it, `depth` through it.
+ * On a north-south wall the engine stores the span in `size.d` without a
+ * rotation, so the symbol is drawn a quarter turn round.
+ */
+export function openingSymbol(room: Pick<Room, 'size' | 'rotation'>) {
+  const { w, d } = room.size
+  const turned = d > w
+  return { span: Math.max(w, d), depth: Math.min(w, d), turnDeg: (room.rotation.y || 0) + (turned ? 90 : 0) }
+}
+
 export function cloneRoom(room: Room): Room {
   return {
     ...room,
@@ -135,6 +146,15 @@ export function cloneRoom(room: Room): Room {
     rotation: { ...room.rotation },
     polygonVertices: room.polygonVertices?.map((vertex) => ({ ...vertex })),
   }
+}
+
+/** Position (and a polygon room's outline, which is absolute) of `room` moved to `position`. */
+export function movedTo(room: Room, position: Room['position']): Partial<Room> {
+  const dx = position.x - room.position.x
+  const dz = position.z - room.position.z
+  return room.polygonVertices
+    ? { position, polygonVertices: room.polygonVertices.map((v) => ({ x: v.x + dx, z: v.z + dz })) }
+    : { position }
 }
 
 const moved = (a: number, b: number) => Math.abs(a - b) > 0.001

@@ -74,6 +74,14 @@ const config: Config = {
           '0%': { opacity: '0', transform: 'translateY(-10px)' },
           '100%': { opacity: '1', transform: 'translateY(0)' },
         },
+        // Ends on 'none' and does not fill forwards: a leftover transform would
+        // trap fixed dialogs inside the page.
+        'page-in': {
+          '0%': { opacity: '0', transform: 'translateX(24px)' },
+          '100%': { opacity: '1', transform: 'none' },
+        },
+        rise: { '0%': { transform: 'translateY(100%)' }, '100%': { transform: 'none' } },
+        draw: { '0%': { strokeDashoffset: '1' }, '100%': { strokeDashoffset: '0' } },
         float: {
           '0%, 100%': { transform: 'translateY(0)' },
           '50%': { transform: 'translateY(-14px)' },
@@ -84,6 +92,9 @@ const config: Config = {
         'fade-up': 'fade-up 0.4s cubic-bezier(0.22, 0.9, 0.3, 1) both',
         'fade-in': 'fade-in 0.25s ease both',
         'slide-down': 'slide-down 0.4s cubic-bezier(0.22, 0.9, 0.3, 1) both',
+        'page-in': 'page-in 0.45s cubic-bezier(0.22, 0.9, 0.3, 1) backwards',
+        rise: 'rise 1.1s cubic-bezier(0.22, 0.9, 0.3, 1) backwards',
+        draw: 'draw 1.2s ease-out backwards',
         float: 'float 6s ease-in-out infinite',
         'spin-slow': 'spin 14s linear infinite',
       },

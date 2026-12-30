@@ -3,7 +3,7 @@ import { accessToken, API, createGeneratedProject } from './support'
 
 /**
  * `projectId`: a fresh project holding a generated plan, deleted when the test
- * ends (the free plan allows three projects, and tests must not depend on each
+ * ends (tests must not depend on each
  * other's leftovers).
  */
 export const test = base.extend<{ token: string; projectId: string }>({

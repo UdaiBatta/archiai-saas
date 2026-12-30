@@ -4,6 +4,7 @@ from pathlib import Path
 
 from app.schemas.layout_plan import LayoutPlan
 from app.schemas.requirements import RequirementsSpec
+from app.services.export.render import layout_to_svg
 from app.services.layout_adapter import layout_plan_to_canvas
 from app.services.layout_engine import generate_plan
 from app.services.layout_engine.engine import rebuild_derived_geometry
@@ -178,3 +179,48 @@ def test_hierarchical_zone_metadata_reaches_the_existing_canvas_contract():
         if room["objectType"] in {"room", "stair"}
     ]
     assert all(room["zoneId"] for room in canonical_rooms)
+
+
+def test_canvas_carries_windows_and_marks_engine_walls():
+    """Shared links show this canvas as it is: no re-derive adds what is missing."""
+    spec = RequirementsSpec.model_validate({
+        "rooms": [{"type": "bedroom", "count": 2}, {"type": "living_room", "count": 1}, {"type": "bathroom", "count": 1}],
+        "plot": {"width_m": 9.0, "depth_m": 12.0},
+    })
+    plan = generate_plan(spec)
+    objects = layout_plan_to_canvas(plan)["rooms"]
+    windows = [item for item in objects if item["objectType"] == "window"]
+    walls = {item["id"]: item for item in objects if item["objectType"] == "wall"}
+    assert len(windows) == len(plan.windows) > 0
+    assert all(window["hostWallId"] in walls for window in windows)
+    assert all(wall["derived"] == "engine" for wall in walls.values())
+    assert any(wall.get("separates") for wall in walls.values())
+
+
+def test_canvas_keeps_custom_room_shapes():
+    outline = [(0, 0), (4, 0), (4, 2), (2, 2), (2, 4), (0, 4)]
+    plan = LayoutPlan.model_validate({
+        "plot": {"width_m": 9, "depth_m": 12, "facing": "east"},
+        "rooms": [{"id": "r1", "type": "bedroom", "label": "Bedroom", "x": 0, "y": 0, "w": 4, "h": 4,
+                   "vertices": [{"x": x, "y": y} for x, y in outline]}],
+    })
+    room = layout_plan_to_canvas(plan)["rooms"][0]
+    assert [(v["x"], v["z"]) for v in room["polygonVertices"]] == outline
+
+
+def test_basement_plan_is_checked_exported_and_shown():
+    rooms = [
+        {"id": f"{kind}{floor}", "type": kind, "label": kind, "x": x, "y": 0, "w": w, "h": 5, "floor": floor}
+        for floor, main in ((-1, "storage"), (0, "living_room"))
+        for kind, x, w in ((main, 0, 5), ("staircase", 5, 3))
+    ]
+    plan = LayoutPlan.model_validate({"plot": {"width_m": 8, "depth_m": 5, "facing": "east"}, "rooms": rooms})
+    spec = RequirementsSpec.model_validate({"plot": {"width_m": 8, "depth_m": 5}, "rooms": []})
+    rebuilt = rebuild_derived_geometry(plan, spec)
+    codes = {issue.code for issue in validate(rebuilt)}
+    assert not codes & {"unreachable", "staircase_alignment"}
+    assert [(f["level"], f["name"]) for f in layout_plan_to_canvas(rebuilt)["floors"]] == [(-1, "Basement"), (0, "Ground Floor")]
+    assert "Basement" in layout_to_svg(rebuilt)
+    # A basement the stairs do not reach is reported, not ignored.
+    no_stairs = plan.model_copy(update={"rooms": [r for r in plan.rooms if r.id != "staircase-1"]})
+    assert "staircase_alignment" in {issue.code for issue in validate(rebuild_derived_geometry(no_stairs, spec))}

@@ -28,16 +28,17 @@ METRIC_GENERATIONS = "generations"
 # Built-in defaults so the app enforces sane quotas even with an empty `plans`
 # table — existing (unsubscribed) users are treated as free tier.
 DEFAULT_PLAN_LIMITS: dict[str, dict] = {
+    # The free beta: everything is on. The numbers only stop runaway use.
     "free": {
-        "max_projects": 3,
-        "max_generations_per_period": 50,
+        "max_projects": 50,
+        "max_generations_per_period": 500,
         "layout_candidates": 3,
         "features": {
-            FEATURE_DXF_EXPORT: False,
-            FEATURE_BIM_EXPORT: False,
-            FEATURE_TEAM_WORKSPACES: False,
-            FEATURE_ADVANCED_FURNITURE: False,
-            FEATURE_COMMERCIAL_TEMPLATES: False,
+            FEATURE_DXF_EXPORT: True,
+            FEATURE_BIM_EXPORT: True,
+            FEATURE_TEAM_WORKSPACES: True,
+            FEATURE_ADVANCED_FURNITURE: True,
+            FEATURE_COMMERCIAL_TEMPLATES: True,
         },
     },
     "pro": {
@@ -84,8 +85,8 @@ async def get_effective_limits(db: AsyncSession, user_id: str) -> dict:
     base = dict(plan.limits) if plan and plan.limits else DEFAULT_PLAN_LIMITS.get(plan_code, DEFAULT_PLAN_LIMITS[DEFAULT_PLAN_CODE])
     limits = {
         "plan_code": plan_code,
-        "max_projects": base.get("max_projects", 3),
-        "max_generations_per_period": base.get("max_generations_per_period", 50),
+        "max_projects": base.get("max_projects", 50),
+        "max_generations_per_period": base.get("max_generations_per_period", 500),
         "layout_candidates": base.get("layout_candidates", 3),
         "features": dict(base.get("features", {})),
     }
@@ -118,8 +119,8 @@ async def require_within_project_limit(db: AsyncSession, user_id: str) -> None:
         raise HTTPException(
             status_code=402,
             detail=(
-                f"Your {limits['plan_code']} plan allows {max_projects} projects. "
-                "Upgrade to create more."
+                f"You have reached the limit of {max_projects} projects. "
+                "Delete one you no longer need to create another."
             ),
         )
 
@@ -163,8 +164,8 @@ async def enforce_and_increment_usage(
         raise HTTPException(
             status_code=402,
             detail=(
-                f"Your {limits['plan_code']} plan allows {limit} {metric} per month "
-                f"(used {used}). Upgrade for more."
+                f"You have used all {limit} {metric} for this month. "
+                "They start again on the 1st; you can keep editing meanwhile."
             ),
         )
 

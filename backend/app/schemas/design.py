@@ -59,6 +59,11 @@ class RoomRotation(BaseModel):
 
 
 class RoomResponse(BaseModel):
+    # Everything the editor saved on an object comes back: dropping unlisted
+    # keys turned custom room shapes into boxes on every reload, and lost which
+    # walls, windows and furniture were placed automatically.
+    model_config = {"extra": "allow"}
+
     id: str
     label: str
     roomType: str | None = None
@@ -66,8 +71,6 @@ class RoomResponse(BaseModel):
     floorId: str | None = None
     floorLevel: int | None = None
     zone: str | None = None
-    # Hosted openings must retain their wall relationship through save/load,
-    # version restore, refinement and share responses.
     hostWallId: str | None = None
     position: RoomPosition
     size: RoomSize

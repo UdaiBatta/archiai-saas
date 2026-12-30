@@ -224,7 +224,7 @@ def highlights_for(plans: list[LayoutPlan], scores: list[int]) -> list[list[str]
 # ---- generation -----------------------------------------------------------
 
 def _pool(spec: RequirementsSpec) -> list[LayoutPlan]:
-    if spec.plot.boundary is not None or spec.floors > 1:
+    if spec.plot.boundary is not None:
         return [generate_plan(spec)]  # single-layout search space
     styles = (spec.layout_style,) if spec.layout_style is not None else LAYOUT_STYLES
     plans: list[LayoutPlan] = []
