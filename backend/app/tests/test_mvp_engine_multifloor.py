@@ -7,8 +7,9 @@ import pytest
 
 from app.schemas.requirements import RequirementsSpec
 from app.services.layout_engine import generate_plan
-from app.services.layout_engine.search import best_candidate
+from app.services.layout_engine.search import best_candidate, generate_candidates
 from app.services.quality.hard_constraints import validate
+from app.services.quality.scorer import score
 
 
 FIXTURES = Path(__file__).parent / "fixtures" / "requirements"
@@ -210,10 +211,14 @@ def test_multi_floor_generation_refuses_rather_than_returning_an_invalid_plan(mo
         generate_plan(spec)
 
 
-def test_candidate_entrypoint_dispatches_multi_floor_to_the_proven_path():
+def test_multi_floor_search_never_does_worse_and_offers_valid_alternatives():
     spec = _two_storey()
+    candidates = generate_candidates(spec)
 
-    assert best_candidate(spec) == generate_plan(spec)
+    assert best_candidate(spec) == candidates[0].plan
+    assert score(candidates[0].plan, spec).score >= score(generate_plan(spec), spec).score
+    assert len({(c.plan.footprint.w, c.plan.footprint.h) for c in candidates if c.plan.footprint}) > 1
+    assert all(validate(c.plan, spec) == [] for c in candidates)
 
 
 def test_hard_validator_rejects_a_misaligned_staircase():

@@ -134,14 +134,14 @@ def test_search_finds_a_meaningfully_better_layout_than_single_shot():
     Stacking the attached and the common bathroom back to back, keeping the
     balcony with the living room, and sizing the house to its rooms (not the
     plot) lifted the single shot from 72 to 90 (91 with the squarer-room
-    cutting); the search reaches 100 (99 now that the score also counts
-    room proportions).
+    cutting); the search reaches 100, room proportions included, now that
+    it also tries buildings of other proportions than the plot's.
     """
     spec = _load("3bhk_adjacencies")
     single_shot_score = score(generate_plan(spec), spec).score
     best_score = score(best_candidate(spec, n=64, seed=0), spec).score
     assert single_shot_score == 91
-    assert best_score == 99
+    assert best_score == 100
     assert best_score - single_shot_score >= 8
 
 
@@ -176,7 +176,8 @@ def test_anneal_can_actually_improve_a_suboptimal_starting_point():
     not because annealing is a no-op; it's because there's nowhere better
     left to go from an already-good start. Proven directly: annealing from
     the plain single-shot ordering (worse than the best-of-64 winner) finds
-    its way to that exact same optimum energy."""
+    its way to a better one. (best-of-64 also tries other building shapes,
+    which annealing's room swaps cannot reach.)"""
     from app.config.mvp_defaults import DEFAULT_FACING, DEFAULT_PLOT_DEPTH_M, DEFAULT_PLOT_WIDTH_M
     from app.services.layout_engine.engine import _build_program, plan_from_program
     from app.services.layout_engine.search import Candidate, _anneal, energy
@@ -193,10 +194,8 @@ def test_anneal_can_actually_improve_a_suboptimal_starting_point():
     start = Candidate(plan=single_shot_plan, energy=energy(single_shot_plan, spec, graph), seed=0)
 
     refined = _anneal(start, program, spec, plot_w, plot_d, facing, graph, iterations=200, seed=0)
-    best_of_64_winner = generate_candidates(spec, n=64, seed=0)[0]
 
     assert refined.energy < start.energy
-    assert refined.energy == pytest.approx(best_of_64_winner.energy)
 
 
 def test_best_candidate_preserves_the_polygon_generation_path():

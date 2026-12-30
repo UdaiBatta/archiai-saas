@@ -1184,18 +1184,21 @@ def plan_from_program(
     return plan
 
 
-def _generate_plan_multifloor(spec: RequirementsSpec) -> LayoutPlan:
+def _generate_plan_multifloor(
+    spec: RequirementsSpec, *, programs: list[EngineProgram] | None = None,
+    footprints: list[tuple[float, float]] | None = None,
+) -> LayoutPlan:
     if spec.plot.boundary is not None:
         raise DoesNotFitError("multi-floor polygon boundaries are not supported yet")
 
     plot_w = spec.plot.width_m or DEFAULT_PLOT_WIDTH_M
     plot_d = spec.plot.depth_m or DEFAULT_PLOT_DEPTH_M
     facing = spec.facing or DEFAULT_FACING
-    programs = _programs_by_floor(spec)
+    programs = programs or _programs_by_floor(spec)
     # One footprint for every storey (they stack), sized to the largest.
     area = max(sum(need.preferred_area for need in p.needs) for p in programs)
     last_error: DoesNotFitError | None = None
-    for fw, fd in _footprint_candidates(area, plot_w, plot_d):
+    for fw, fd in footprints or _footprint_candidates(area, plot_w, plot_d):
         try:
             plan = _stack_floors(spec, programs, fw, fd, facing)
         except DoesNotFitError:
@@ -1401,6 +1404,23 @@ def _footprint_candidates(program_area: float, plot_w: float, plot_d: float) -> 
     return [(_round(plot_w * t), _round(plot_d * t)) for t in scales] + [(plot_w, plot_d)]
 
 
+_SHAPE_GROWTH = (1.0, 1.12, 1.25, 1.4)
+_SHAPE_RATIOS = (0.45, 0.6, 0.75, 1.0, 1.33, 1.67, 2.2)  # width : depth
+
+
+def footprint_shapes(program_area: float, plot_w: float, plot_d: float) -> list[tuple[float, float]]:
+    """Building sizes in other proportions than the plot's. On a long narrow
+    plot a building as long as the plot stretches the rooms with it."""
+    shapes: dict[tuple[float, float], None] = {}
+    for growth in _SHAPE_GROWTH:
+        area = program_area * _FOOTPRINT_COMFORT * growth
+        for ratio in _SHAPE_RATIOS:
+            w = min(plot_w, math.sqrt(area * ratio))
+            d = min(plot_d, area / w)
+            shapes[_round(min(plot_w, area / d)), _round(d)] = None
+    return list(shapes)
+
+
 def _footprint_origin(fw: float, fd: float, plot_w: float, plot_d: float, facing: Facing) -> tuple[float, float]:
     spare_x, spare_y = plot_w - fw, plot_d - fd
     street, back = _STREET_YARD_SHARE, 1 - _STREET_YARD_SHARE
@@ -1445,12 +1465,14 @@ def _placed_on_plot(plan: LayoutPlan, dx: float, dy: float, plot_w: float, plot_
 
 def plan_on_plot(
     spec: RequirementsSpec, program: EngineProgram, plot_w: float, plot_d: float, facing: Facing,
+    footprints: list[tuple[float, float]] | None = None,
 ) -> LayoutPlan:
-    """``plan_from_program`` on a building footprint sized to the program,
-    placed on the plot (see the footprint notes above)."""
+    """``plan_from_program`` on a building footprint sized to the program (or
+    the first of ``footprints`` it fits), placed on the plot (see the
+    footprint notes above)."""
     area = sum(need.preferred_area for need in program.needs)
     last_error: DoesNotFitError | None = None
-    for fw, fd in _footprint_candidates(area, plot_w, plot_d):
+    for fw, fd in footprints or _footprint_candidates(area, plot_w, plot_d):
         try:
             plan = plan_from_program(spec, program, fw, fd, facing)
         except DoesNotFitError as exc:
